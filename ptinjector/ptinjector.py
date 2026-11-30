@@ -662,14 +662,14 @@ class PtInjector:
            
 
             if confirmed:
-                self.print_message(f"Vulnerable to {vulnerability_description}", "VULN", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=4)
-                self.print_message(f"Executed payloads:", "TITLE", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=4)
+                self.print_message(f"Vulnerable to {vulnerability_description}", "VULN", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=8)
+                self.print_message(f"Executed payloads:", "TITLE", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=12)
                 for c in confirmed:
-                    self.print_message(c, "TEXT", condition=not self.use_json, colortext=False, indent=8)
+                    self.print_message(c, "TEXT", condition=not self.use_json, colortext=False, indent=16)
             elif incomplete:
-                self.print_message(f"Inconclusive test for {vulnerability_description} due to request errors", "WARNING", condition=not self.use_json, colortext=False, clear_to_eol=True, indent=4)
+                self.print_message(f"Inconclusive test for {vulnerability_description} due to request errors", "WARNING", condition=not self.use_json, colortext=False, clear_to_eol=True, indent=8)
             else:
-                self.print_message(f"Not vulnerable to {vulnerability_description}", "OK", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=4)
+                self.print_message(f"Not vulnerable to {vulnerability_description}", "OK", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=8)
 
         print_results_for_parameter(parameter=parameter, confirmed=confirmed_payloads, sent_list=sent_payloads)
 
@@ -742,6 +742,7 @@ class PtInjector:
                     colortext=False,
                     clear_to_eol=True,
                     newline_above=False,
+                    indent=4
                 )
 
 
@@ -880,7 +881,13 @@ class PtInjector:
         URL_PLACEHOLDER_INDEX = self.get_placeholder_from_url(url)
         if URL_PLACEHOLDER_INDEX != -1:
             # Payload marker is in <url>
-            url = url[:URL_PLACEHOLDER_INDEX] + payload + url[URL_PLACEHOLDER_INDEX + len(self.PLACEHOLDER_SYMBOL):]  # Substitute payload marker with actual payload
+
+            url_payload = payload.replace("#", "%23")
+            url = (
+                url[:URL_PLACEHOLDER_INDEX]
+                + url_payload
+                + url[URL_PLACEHOLDER_INDEX + len(self.PLACEHOLDER_SYMBOL):]
+            )
             return self._send_payload_request(
                 url, http_method, headers, data, redirects=rdata.get("redirect", True)
             )
