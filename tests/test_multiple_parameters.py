@@ -43,6 +43,8 @@ def make_injector(path, content_type, body, parameters, request_file=True):
     injector.request_parser = InjectionRequestParser(injector.ptjsonlib, False, INJECTION_MARKER)
     injector.apply_initial_redirect = lambda url, headers: (url, headers)
     injector.send_initial_request = Mock()
+
+    injector.LOADED_DEFINITIONS = {"test": {}}
     return injector, args
 
 

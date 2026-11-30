@@ -5,12 +5,14 @@ Definitions are files which define payloads and methods of checking whether the 
 is vulnerable.
 
 The only supported definition format is .json, which MUST contain:
-'description', 'payloads' top level keys and optionally also 'vulnerability' top level key,
+'description', 'payloads' top level keys and optionally also 'vulnerability', 'redirect' and 'place' top level keys,
 where 'payloads' must contain a payload object itself containing: 'payload', 'type', 'verify' and optionally 'tags' and 'vars' keys.
 
 ## definition.json file format
 - description: self-explanatory, description of the tested vulnerability
 - vulnerability: its name or some other identifier (for example PTV-WEB-SANIT-SQLINJ)
+- redirect: optional boolean controlling whether HTTP redirects are followed for this definition's test requests. Defaults to `true` when omitted. Set to `false` to inspect the direct response without following the redirect. Use JSON booleans (`true` or `false`), not strings such as `"false"`.
+- place: optional injection location. Currently, only the exact string `"Host"` is supported. When set, the definition tests the Host header once per payload, without requiring query or body parameters. When omitted, the usual parameter and placeholder selection applies. Other values are rejected when loading the definition.
 - payloads: list of payload objects
 
 - payload (object): MUST contain the keys 'payload', 'type', 'verify' and optionally also 'tags', 'vars'
@@ -45,6 +47,32 @@ where each paylod is
     "tags": ["somesoftware"]
 }
 ```
+
+### Redirect handling
+
+Place `redirect` at the top level of the definition, alongside `description` and `payloads`. The setting applies to all test requests for that definition, including control requests used by verification modules. Other definitions keep their own setting or the default of `true`.
+
+With `"redirect": false`, test requests use the original endpoint without applying a redirect discovered by the shared initial request. The shared initial request itself never follows redirects, regardless of this setting.
+
+The `openredirect` definition sets `"redirect": false`. Its `REDIRECT` module sends the defined payloads without an additional random control request. It reports a vulnerability when a response has a status in the range 300–399 and its `Location` header contains the nonempty payload. The `Location` header is highlighted as evidence; visiting the redirect destination is not required.
+
+### Host header injection
+
+Place `"place": "Host"` at the top level of the definition, alongside `description` and `payloads`. The `hhi` definition uses this setting with a single payload, `www.example.com`. It does not require `-P` or a placeholder:
+
+```bash
+ptinjector -u 'http://www.penterepmail.loc/' -ts hhi -vv
+```
+
+The `HOST_HEADER` module sends the defined payload through the Host header without an additional random control request or changes to forwarding headers. It reports a finding when the payload appears anywhere in a response with a `text/html` content type, including a content type with a charset. The reflected text is highlighted in the response evidence, and Host is identified as the injected request header. The target application must remain accessible with the modified Host value for this test to exercise it.
+
+To test a header explicitly with another definition, use a placeholder:
+
+```bash
+ptinjector -u 'http://www.penterepmail.loc/' -ts xss -vv -H 'Host: *'
+```
+
+For this explicit Host placeholder with a URL supplied through `-u`, the initial request uses the URL's host and port. Subsequent payloads replace the Host header value while the connection target is still taken from the supplied URL. The injected Host value is not substituted into the destination URL.
 
 ### Templates
 It is likely that at least some of the payloads which are to be tested share a common portion requiring us to write multiple mutations of the same

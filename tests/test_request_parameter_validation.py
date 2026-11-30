@@ -35,6 +35,8 @@ class RequestParameterValidationTest(unittest.TestCase):
         injector.ptjsonlib = SimpleNamespace(end_error=Mock(side_effect=SystemExit(1)))
         injector.request_parser = InjectionRequestParser(injector.ptjsonlib, False)
         injector.send_initial_request = Mock()
+
+        injector.LOADED_DEFINITIONS = {"test": {}}
         return injector
 
     def test_existing_names_and_indexes_remain_valid(self):

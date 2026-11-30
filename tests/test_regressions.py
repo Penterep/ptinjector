@@ -472,7 +472,6 @@ class HeaderVerifierTest(unittest.TestCase):
 class HostHeaderVerifierTest(unittest.TestCase):
     def test_new_host_reflection_is_vulnerable(self):
         responses = [
-            make_response(text="normal"),
             make_response(
                 text="generated link: example.com",
                 headers={"Content-Type": "text/html; charset=utf-8"},
@@ -481,10 +480,10 @@ class HostHeaderVerifierTest(unittest.TestCase):
         ]
         self.assertTrue(HOST_HEADER.check_if_vulnerable(responses, [], None))
 
-    def test_host_present_in_baseline_is_rejected(self):
+    def test_missing_host_reflection_is_rejected(self):
         responses = [
-            make_response(text="default example.com"),
-            make_response(text="default example.com", headers={"Content-Type": "text/html"}),
+
+            make_response(text="<p>Normal page</p>", headers={"Content-Type": "text/html"}),
             "example.com",
         ]
         self.assertFalse(HOST_HEADER.check_if_vulnerable(responses, [], None))
@@ -494,7 +493,6 @@ class HostHeaderVerifierTest(unittest.TestCase):
         request_data = {"parameter": "id", "headers": {"Original": "value"}}
 
         class Injector:
-            RANDOM_STRING = "1234567890"
 
             def run_payload_str(self, current_request_data, payload):
                 calls.append((payload, dict(current_request_data["headers"])))
@@ -503,12 +501,10 @@ class HostHeaderVerifierTest(unittest.TestCase):
                     "response": "",
                 }
 
-        list(HOST_HEADER.run({"payload": ["example.com"]}, {}, request_data, Injector()))
-        self.assertEqual(len(calls), 2) 
+        list(HOST_HEADER.run({"payload": ["www.example.com"]}, {}, request_data, Injector()))
 
         self.assertEqual(request_data["headers"], {"Original": "value"})
-        self.assertEqual(calls[0], ("1234567890", {"Original": "value"}))
-        self.assertEqual(calls[1][1]["Host"], "example.com")
+        self.assertEqual(calls,[("www.example.com", {"Original": "value"})],)
 
 
 class XssVerifierTest(unittest.TestCase):
@@ -557,7 +553,6 @@ class RedirectVerifierTest(unittest.TestCase):
     def test_new_exact_redirect_is_vulnerable(self):
         payload = "https://www.example.com"
         responses = [
-            make_response(status_code=200),
             make_response(status_code=302, headers={"Location": payload}),
             payload,
         ]
@@ -566,7 +561,7 @@ class RedirectVerifierTest(unittest.TestCase):
     def test_non_redirect_response_is_rejected(self):
         payload = "https://www.example.com"
         responses = [
-            make_response(status_code=200),
+
             make_response(status_code=200, headers={"Location": payload}),
             payload,
         ]
@@ -574,7 +569,7 @@ class RedirectVerifierTest(unittest.TestCase):
 
     def test_different_redirect_target_is_rejected(self):
         responses = [
-            make_response(status_code=200),
+
             make_response(status_code=302, headers={"Location": "https://safe.example"}),
             "https://www.example.com",
         ]
