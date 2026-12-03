@@ -111,12 +111,34 @@ def read_request_input(value):
 def split_request_bytes(raw_request):
     parts = re.split(rb"\r?\n\r?\n", raw_request, maxsplit=1)
 
-    if len(parts) != 2: 
-        raise ValueError(f"Request error {raw_request}")
-    else:
+    if len(parts) == 2:
         return parts[0], parts[1]
 
+    headers = raw_request.rstrip(b"\r\n")
 
+    for line in headers.split(b"\n")[1:]:
+        name, separator, value = line.partition(b":")
+
+        if not separator or not re.fullmatch(
+            rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name
+        ):
+            raise ValueError("Missing blank line after HTTP headers")
+
+        name = name.lower()
+
+        if name == b"transfer-encoding":
+            raise ValueError(
+                "Missing header/body separator for Transfer-Encoding"
+            )
+
+        if name == b"content-length":
+            length = value.strip()
+            if not length.isdigit() or int(length) != 0:
+                raise ValueError(
+                    "Missing header/body separator for Content-Length"
+                )
+
+    return headers, b""
 
 def read_request_bytes(value):
     request_path = os.path.expanduser(value)

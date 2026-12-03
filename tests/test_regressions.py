@@ -301,6 +301,96 @@ class TimeVerifierTest(unittest.TestCase):
 
 
 class RegexVerifierTest(unittest.TestCase):
+
+    def test_other_function_injection_signatures(self):
+        from ptinjector.definitions._loader import DefinitionsLoader
+
+        definition = DefinitionsLoader.read_definition_file(
+            "function_injection.json"
+        )
+        baseline = make_response(text="normal page")
+
+        cases = {
+            "python": (
+                ["<class 'str'>", "<class 'int'>", "<class 'NoneType'>"],
+                ["type", "<class>", "<class ''>"],
+            ),
+            "java": (
+                ["Optional[hello]", "Optional.empty", "Optional[[1, 2]]"],
+                ["Optional.emptyXYZ", "NotOptional[123]"],
+            ),
+            "dotnet": (
+                ["String", "Int32", "Object", "Empty", "\n Boolean \t"],
+                ["Error converting String", "<html>String</html>"],
+            ),
+            "asp": (
+                ["String", "Integer", "Null", "Variant()", "\n Boolean \t"],
+                ["Error converting String", "<html>String</html>",
+                 "MyCustomClass"],
+            ),
+        }
+
+        for technology, (positive, negative) in cases.items():
+            payload = next(
+                item for item in definition["payloads"]
+                if technology in item.get("technologies", [])
+            )
+            verify = payload["verify"]
+
+            for text in positive:
+                with self.subTest(technology=technology, text=text):
+                    response = make_response(text=text)
+                    self.assertTrue(REGEX.check_if_vulnerable(
+                        [baseline, response], verify, None
+                    ))
+                    self.assertFalse(REGEX.check_if_vulnerable(
+                        [response, response], verify, None
+                    ))
+
+            for text in negative + payload["payload"]:
+                with self.subTest(technology=technology, text=text):
+                    self.assertFalse(REGEX.check_if_vulnerable(
+                        [baseline, make_response(text=text)],
+                        verify,
+                        None,
+                    ))
+
+    def test_php_function_injection_signatures(self):
+        from ptinjector.definitions._loader import DefinitionsLoader
+
+        definition = DefinitionsLoader.read_definition_file(
+            "function_injection.json"
+        )
+        verify = definition["payloads"][0]["verify"]
+        baseline = make_response(text="normal page")
+
+        samples = [
+            "bool(true)",
+            "int(123)",
+            "float(12.5)",
+            'string(5) "hello"',
+            "array(0) { }",
+            "object(stdClass)#1 (0) { }",
+            "NULL",
+            "resource(5) of type (stream)",
+        ]
+
+        for sample in samples:
+            with self.subTest(sample=sample):
+                response = make_response(text=sample)
+                self.assertTrue(REGEX.check_if_vulnerable(
+                    [baseline, response], verify, None
+                ))
+                self.assertFalse(REGEX.check_if_vulnerable(
+                    [response, response], verify, None
+                ))
+
+        self.assertFalse(REGEX.check_if_vulnerable(
+            [baseline, make_response(text="action=var_dump")],
+            verify,
+            None,
+        ))
+
     def test_run_reuses_original_response_across_payload_objects(self):
         baseline = make_response(text="normal")
         injector = RecordingInjector([make_response() for _ in range(3)])
@@ -399,74 +489,53 @@ class RegexVerifierTest(unittest.TestCase):
 
 
 class HeaderVerifierTest(unittest.TestCase):
-    def test_run_detects_header_in_redirect_response(self):
 
-        baseline = make_response(headers={})
-
-        redirect_response = make_response(
+    def test_run_detects_header_without_control_request(self):
+        response = make_response(
             status_code=302,
-            headers={"Location": "/final", "TH1234": "injected"}
-            
-        ) 
-
-        final_response = make_response(headers={})
-        final_response.history = [redirect_response]
-
-
-        injector = RecordingInjector([baseline, final_response])
-        payload = "foo%0D%0ATH1234:test"
+            headers={
+                "Location": "http://www.example.com",
+                "TH1234": "injected",
+            },
+        )
+        injector = RecordingInjector([response])
+        payload = "http://www.example.com%0D%0ATH1234:injected"
 
         results = list(HEADER.run(
             {"payload": [payload]}, {}, {"parameter": "q"}, injector,
         ))
 
-        self.assertEqual(len(results), 2)
-        self.assertEqual(
-            injector.payloads,
-            [injector.RANDOM_STRING, payload],
-        )
-
+        self.assertEqual(injector.payloads, [payload])
+        self.assertEqual(len(results), 1)
         self.assertTrue(
             HEADER.check_if_vulnerable(
-                results[0][1], ["TH1234"], injector
+                results[0][1], ["TH1234:injected"], injector
             )
         )
 
-        self.assertFalse(
-            HEADER.check_if_vulnerable(
-                results[1][1], ["TH1234"], injector
-            )
-        )
-
-    def test_new_expected_header_is_vulnerable(self):
-        responses = [
-            make_response(headers={"Server": "test"}),
-            make_response(headers={"Server": "test", "TH1234": "injected"}),
+    def test_header_verification(self):
+        cases = [
+            ("matching", {"TH1234": "injected"}, "", True),
+            ("name_case", {"th1234": "injected"}, "", True),
+            ("wrong_value", {"TH1234": "other"}, "", False),
+            ("value_case", {"TH1234": "INJECTED"}, "", False),
+            ("partial_name", {"X-TH1234": "injected"}, "", False),
+            ("partial_value", {"TH1234": "injected-extra"}, "", False),
+            ("missing_header", {}, "", False),
+            ("body_only", {}, "TH1234:injected", False),
         ]
-        self.assertTrue(HEADER.check_if_vulnerable(responses, ["TH1234"], None))
 
-    def test_header_present_in_baseline_history_is_rejected(self):
-        baseline_redirect = make_response(
-            status_code=302,
-            headers={"Foo": "old"},
-        )
-        baseline = make_response(headers={})
-        baseline.history = [baseline_redirect]
-
-        payload_response = make_response(headers={"Foo": "new"})
-        responses = [baseline, payload_response]
-        self.assertFalse(HEADER.check_if_vulnerable(responses, ["foo"], None))
-
-    def test_header_present_in_baseline_is_rejected(self):
-        responses = [
-            make_response(headers={"Foo": "old"}),
-            make_response(headers={"Foo": "new"}),
-        ]
-        self.assertFalse(HEADER.check_if_vulnerable(responses, ["foo"], None))
-
-    def test_partial_header_name_match_is_rejected(self):
-        responses = [make_response(headers={}), make_response(headers={"X-Foo-Bar": "value"})]
-        self.assertFalse(HEADER.check_if_vulnerable(responses, ["foo"], None))
+        for label, headers, body, expected in cases:
+            with self.subTest(case=label):
+                responses = [
+                    make_response(headers=headers, text=body)
+                ]
+                self.assertEqual(
+                    HEADER.check_if_vulnerable(
+                        responses, ["TH1234:injected"], None
+                    ),
+                    expected,
+                )
 
 
 class HostHeaderVerifierTest(unittest.TestCase):

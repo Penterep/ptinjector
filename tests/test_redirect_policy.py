@@ -37,6 +37,9 @@ class RedirectTarget(BaseHTTPRequestHandler):
 
 
 class RedirectPolicyTest(unittest.TestCase):
+
+
+
     def setUp(self):
         self.server = HTTPServer(('127.0.0.1', 0), RedirectTarget)
         self.server.paths = []
@@ -49,9 +52,9 @@ class RedirectPolicyTest(unittest.TestCase):
         self.thread.join(timeout=5)
         self.server.server_close()
 
-    def make_injector(self, post=False):
+    def make_injector(self, post=False, test_name="openredirect"):
         argv = ['ptinjector', '-u', self.base_url + '/redirect',
-                '-P', 'next', '-ts', 'openredirect', '-j']
+                '-P', 'next', '-ts', test_name , '-j']
         if post:
             argv.extend(['--data', 'next=/original'])
         else:
@@ -66,6 +69,40 @@ class RedirectPolicyTest(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as output:
             self.assertTrue(injector.run(args))
         return json.loads(output.getvalue())['results']['vulnerabilities']
+
+
+
+    def test_crlf_does_not_send_control_or_follow_redirects(self):
+        for post in (False, True):
+            with self.subTest(post=post):
+                self.server.paths.clear()
+                injector, args = self.make_injector(
+                    post=post, test_name="crlf"
+                )
+
+                definition = injector.LOADED_DEFINITIONS["crlf"]
+                self.assertIs(definition["redirect"], False)
+
+                payload_object = definition["payloads"][0]
+                expected_header = payload_object["verify"][0]
+                name, value = expected_header.split(":", 1)
+
+                payload_object["payload"] = [
+                    self.base_url + "/destination%0D%0A" + expected_header
+                ]
+
+                vulnerabilities = self.run_scan(injector, args)
+
+                self.assertEqual(len(self.server.paths), 2)
+                self.assertTrue(all(
+                    urlsplit(path).path == "/redirect"
+                    for path in self.server.paths
+                ))
+                self.assertEqual(len(vulnerabilities), 1)
+                self.assertIn(
+                    f"**{name}: {value}**",
+                    vulnerabilities[0]["vulnResponse"],
+                )
 
     def test_openredirect_does_not_send_control_or_follow_redirects(self):
         for post in (False, True):

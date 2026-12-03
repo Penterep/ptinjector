@@ -3,7 +3,7 @@ import os
 import json
 
 from ptlibs import ptprinthelper
-from payloadgenerator import prepare_templates
+from ptinjector.payloadgenerator import prepare_templates
 from typing import Optional, List
 
 from ptlibs import ptprinthelper, ptmisclib, ptjsonlib, ptnethelper, ptcharsethelper
@@ -20,14 +20,14 @@ class DefinitionsLoader:
         self.technologies: set = set([technology.lower() for technology in args.technology if args.technology])
         self.available_definition_files: list = self.get_definition_files(args.tests)
         if not args.request_file:
-            self.TESTED_URL = args.url
+            self.TESTED_URL = urlparse(args.url).hostname
         else:
             self.ptjsonlib: object = ptjsonlib.PtJsonLib()
             request_parser: object = HttpRequestParser(ptjsonlib=ptjsonlib, use_json=False, placeholder=args.placeholder)
 
             raw_request = args.request_text
             url, method, headers, request_data = parse = request_parser.parse_http_request(raw_request)
-            self.TESTED_URL = urlparse(url).netloc
+            self.TESTED_URL = urlparse(url).hostname
 
     @staticmethod
     def get_definition_files(tests: list):
