@@ -32,6 +32,20 @@ ptinjector -u https://www.example.com/?parameter1=abc&parameter2=def* -t XSS, SQ
 ptinjector -u http://192.168.0.3/admin/ping.php -d 'host=127.0.0.1*' -c 'PHPSESSID=cf0a2784f5b34228a016ec5' -H 'X-Forwarded-For:127.0.0.1' -p http://127.0.0.1:8080
 ```
 
+## Request files and Base64 input
+
+`-rf` accepts either a path to a raw HTTP request file or the request bytes encoded as Base64. For example, to test the `query` parameter from a file:
+
+```bash
+ptinjector -rf request.txt -ts sqli -P query -j
+```
+
+To supply Base64 instead, replace `request.txt` with the encoded request, enclosed in quotes.
+
+Request headers may use LF or CRLF line endings. A request containing only headers may omit the final blank line: the loader supplies the header/body separator and an empty body before parsing. This also supports empty query values such as `query=`.
+
+When the separator is missing, a nonzero or invalid `Content-Length`, a `Transfer-Encoding` header, or a malformed header line causes an error rather than treating an incomplete request as empty. `Content-Length: 0` is accepted. When the separator is present, input loading preserves the body bytes after it.
+
 ## Options
 ```
    -u   --url                 <url>                Test URL

@@ -1,5 +1,55 @@
 {
     "description": "Function Injection",
     "vulnerability": "function_injection",
-    "payloads": []
+    "payloads": [
+
+    {
+        "payload": ["var_dump"],
+        "verify": [
+            "bool\\(",
+            "int\\(",
+            "float\\(",
+            "string\\(",
+            "array\\(",
+            "object\\(",
+            "NULL",
+            "resource\\("
+        ],
+        "technologies": ["php"],
+        "type": "REGEX"
+    },
+    {
+    "payload": ["type"],
+    "verify": [
+        "<class '[^'\\r\\n]+'>"
+    ],
+    "technologies": ["python"],
+    "type": "REGEX"
+    },
+    {
+    "payload": ["java.util.Optional.ofNullable"],
+    "verify": [
+        "\\bOptional\\[",
+        "\\bOptional\\.empty\\b"
+    ],
+    "technologies": ["java"],
+    "type": "REGEX"
+    },
+    {
+    "payload": ["System.Convert.GetTypeCode"],
+    "verify": [
+        "\\A\\s*(?:Empty|Object|DBNull|Boolean|Char|SByte|Byte|Int16|UInt16|Int32|UInt32|Int64|UInt64|Single|Double|Decimal|DateTime|String)\\s*\\Z"
+    ],
+    "technologies": ["dotnet"],
+    "type": "REGEX"
+    },
+    {
+    "payload": ["TypeName"],
+    "verify": [
+        "\\A\\s*(?:Byte|Integer|Long|Single|Double|Currency|Decimal|Date|String|Boolean|Empty|Null|Object|Unknown|Nothing|Error|Variant\\(\\))\\s*\\Z"
+    ],
+    "technologies": ["asp"],
+    "type": "REGEX"
+    }
+    ]
 }

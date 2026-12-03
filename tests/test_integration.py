@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import builtins
 import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -91,6 +92,17 @@ class VulnerableTargetHandler(BaseHTTPRequestHandler):
             value = parameters.get("q", [""])[0]
             expression = re.search(r"(\d{4})\s*\*\s*10", value)
             body = str(int(expression.group(1)) * 10) if expression else "normal command response"
+        elif parsed_url.path in ("/function", "/function-no-output"):
+            action = parameters.get("action", ["str"])[0]
+            value = parameters.get("value", ["hello"])[0]
+
+            result = getattr(builtins, action)(value)
+
+            body = (
+                str(result)
+                if parsed_url.path == "/function"
+                else "normal page"
+            )
         else:
             value = parameters.get("q", [""])[0]
             body = f"<html><body>{value}</body></html>"
@@ -166,6 +178,33 @@ class CliIntegrationTest(unittest.TestCase):
         output = json.loads(result.stdout)
         self.assertEqual(output["status"], "finished")
         return output
+
+    def test_cli_finds_python_function_injection(self):
+        output = self.run_cli(
+            "/function?action=str&value=hello",
+            "action",
+            "function_injection",
+            extra_args=["-g", "python"],
+        )
+
+        vulnerabilities = output["results"]["vulnerabilities"]
+        self.assertEqual(len(vulnerabilities), 1)
+        self.assertEqual(
+            vulnerabilities[0]["vulnCode"], "function_injection"
+        )
+        self.assertIn(
+            "<class 'str'>", vulnerabilities[0]["vulnResponse"]
+        )
+
+    def test_cli_ignores_function_without_output(self):
+        output = self.run_cli(
+            "/function-no-output?action=str&value=hello",
+            "action",
+            "function_injection",
+            extra_args=["-g", "python"],
+        )
+
+        self.assertEqual(output["results"]["vulnerabilities"], [])
 
     def assert_sqli_found(self, output):
         self.assertTrue(output["results"]["vulnerabilities"])
