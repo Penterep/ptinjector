@@ -380,9 +380,14 @@ class PtInjector:
                 path=parsed_url.path or "/"
             ).geturl()
 
+
+            initial_headers = self.http_headers.copy()
+            if self.PLACEHOLDER_SYMBOL in initial_headers.get("Host", ""):
+                initial_headers["Host"] = parsed_url.netloc
+            
             raw_request = self.request_parser.build_request(
                 url=request_url,
-                headers=self.http_headers.copy(),
+                headers=initial_headers,
                 request_data=args.data,
             )
 
@@ -503,10 +508,11 @@ class PtInjector:
             scheme=scheme,
         )
 
-        url, headers = self.apply_initial_redirect(url, headers)
+        if request_data.get("redirect", True):
+            url, headers = self.apply_initial_redirect(url, headers)
 
         response, _ = self._send_payload_request(
-            url, method, headers, data
+            url, method, headers, data, redirects=request_data.get("redirect", True)
         )
 
         self.consecutive_request_errors = 0
@@ -536,6 +542,7 @@ class PtInjector:
 
 
     def run_payload_object(self, payload_object, definition_contents, request_data, vulnerability_name):
+        request_data["redirect"] = definition_contents.get("redirect", True)
         confirmed_payloads = list()
         mod = self.modules.get(payload_object["type"].upper(), DefaultVulnerability)
         sent_payloads = []
@@ -655,14 +662,14 @@ class PtInjector:
            
 
             if confirmed:
-                self.print_message(f"Vulnerable to {vulnerability_description}", "VULN", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=4)
-                self.print_message(f"Executed payloads:", "TITLE", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=4)
+                self.print_message(f"Vulnerable to {vulnerability_description}", "VULN", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=8)
+                self.print_message(f"Executed payloads:", "TITLE", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=12)
                 for c in confirmed:
-                    self.print_message(c, "TEXT", condition=not self.use_json, colortext=False, indent=8)
+                    self.print_message(c, "TEXT", condition=not self.use_json, colortext=False, indent=16)
             elif incomplete:
-                self.print_message(f"Inconclusive test for {vulnerability_description} due to request errors", "WARNING", condition=not self.use_json, colortext=False, clear_to_eol=True, indent=4)
+                self.print_message(f"Inconclusive test for {vulnerability_description} due to request errors", "WARNING", condition=not self.use_json, colortext=False, clear_to_eol=True, indent=8)
             else:
-                self.print_message(f"Not vulnerable to {vulnerability_description}", "OK", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=4)
+                self.print_message(f"Not vulnerable to {vulnerability_description}", "OK", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=8)
 
         print_results_for_parameter(parameter=parameter, confirmed=confirmed_payloads, sent_list=sent_payloads)
 
@@ -671,20 +678,18 @@ class PtInjector:
 
     def run(self, args):
         """Main method"""
-        self.is_valid_request(args)
+
+        for definition in self.LOADED_DEFINITIONS.values():
+            self.is_valid_request(args, place=definition.get("place"))
+
         self.send_initial_request(args)
         self.prepare_initial_redirect()
-
-        parameter_count = sum(
-           1 for _ in self.generate_request_data(args)
-        )
-
-        
 
         self.progress_completed = 0
         self.progress_total = 0
 
         for definition in self.LOADED_DEFINITIONS.values():
+            parameter_count = sum(1 for _ in self.generate_request_data(args,   redirect=definition.get("redirect", True),place=definition.get("place"), ))
             self.progress_total += (
             self.calculate_number_of_payloads(
                 definition.get("payloads", [])
@@ -711,7 +716,7 @@ class PtInjector:
                 )
                 continue
 
-            self.is_valid_request(args)
+            self.is_valid_request(args, place=definition_contents.get("place"))
             vulnerability_description: str = definition_contents.get('description', vulnerability_name)
             self.ptjsonlib.add_to_log(f"Testing for [{vulnerability_description}] vulnerability")
             self.print_message(
@@ -723,7 +728,9 @@ class PtInjector:
             )
 
 
-            for request_data in self.generate_request_data(args):
+            for request_data in self.generate_request_data(
+                args, redirect=definition_contents.get("redirect", True),  place=definition_contents.get("place")
+            ):
                 parameter = request_data['parameter']
                 self.ptjsonlib.add_to_log(f"Testing [{parameter}] parameter")
                 self.ptjsonlib.add_to_log("Send payloads:")
@@ -735,6 +742,7 @@ class PtInjector:
                     colortext=False,
                     clear_to_eol=True,
                     newline_above=False,
+                    indent=4
                 )
 
 
@@ -812,7 +820,7 @@ class PtInjector:
 
         return not self.scan_errors
 
-    def _send_payload_request(self, url, method, headers, data):
+    def _send_payload_request(self, url, method, headers, data, redirects=True):
         received_responses = []
 
         def remember_response(response, *args, **kwargs):
@@ -829,7 +837,7 @@ class PtInjector:
                 data=data,
                 proxies=self.proxy,
                 timeout=self.timeout,
-                redirects=True,
+                redirects=redirects,
                 verify=False,
                 cache=False,
                 max_retries=0,
@@ -873,8 +881,16 @@ class PtInjector:
         URL_PLACEHOLDER_INDEX = self.get_placeholder_from_url(url)
         if URL_PLACEHOLDER_INDEX != -1:
             # Payload marker is in <url>
-            url = url[:URL_PLACEHOLDER_INDEX] + payload + url[URL_PLACEHOLDER_INDEX + len(self.PLACEHOLDER_SYMBOL):]  # Substitute payload marker with actual payload
-            return self._send_payload_request(url, http_method, headers, data) 
+
+            url_payload = payload.replace("#", "%23")
+            url = (
+                url[:URL_PLACEHOLDER_INDEX]
+                + url_payload
+                + url[URL_PLACEHOLDER_INDEX + len(self.PLACEHOLDER_SYMBOL):]
+            )
+            return self._send_payload_request(
+                url, http_method, headers, data, redirects=rdata.get("redirect", True)
+            )
 
         else:
             # Payload  marker is in <request data>
@@ -889,7 +905,8 @@ class PtInjector:
             request_data = data.replace(self.PLACEHOLDER_SYMBOL, body_payload)
 
             return self._send_payload_request(
-                url, http_method, headers, request_data
+                url, http_method, headers, request_data,
+                redirects=rdata.get("redirect", True),
             )
 
         # TODO: Header injection: attack_data = self.payload2dict(self.str2dict(), payload)
@@ -1076,7 +1093,7 @@ class PtInjector:
         if self.parameter and self.PLACEHOLDER_EXISTS:
             self.ptjsonlib.end_error(f"Cannot combine --parameter and placeholder '{self.PLACEHOLDER_SYMBOL}' together", self.use_json)
 
-    def is_valid_request(self, args) -> bool:
+    def is_valid_request(self, args, place=None) -> bool:
         """
         Validates that the request has enough information to be generated.
 
@@ -1086,6 +1103,9 @@ class PtInjector:
         :return: True if the request data is valid, otherwise ends with error.
         """
 
+
+
+
         if args.request_file:
 
 
@@ -1093,24 +1113,28 @@ class PtInjector:
 
             _req_data = self.request_parser.get_request_data(http_request)
             if (
-                not self.PLACEHOLDER_EXISTS
+                place != "Host"
+                and not self.PLACEHOLDER_EXISTS
                 and not _req_data
                 and not self.request_parser.has_query_params(args.request_text)
             ):
                 self.ptjsonlib.end_error(f"Provided request file contains no parameters to test.", self.use_json)
         else:
             parsed_url = urllib.parse.urlparse(args.url)
+
             if (
-                not self.PLACEHOLDER_EXISTS
+                place != "Host"
+                and not self.PLACEHOLDER_EXISTS
                 and not parsed_url.query
                 and not args.data
             ):
+                
                 self.ptjsonlib.end_error(f"Provided URL contains no parameters to test.", self.use_json)
 
 
 
         
-        if args.parameter:
+        if args.parameter and place != "Host":
             if not args.request_file:
                 http_request = self.request_parser.build_request(
                     url=args.url,
@@ -1126,7 +1150,7 @@ class PtInjector:
 
         return True
 
-    def generate_request_data(self, args):
+    def generate_request_data(self, args, redirect=True, place=None):
         """
         Generates the data needed to construct HTTP requests based on input parameters.
 
@@ -1192,6 +1216,10 @@ class PtInjector:
                 http_request=http_request, scheme=scheme
             )
 
+            if args.url:
+                target = urlsplit(args.url)
+                url = urlsplit(url)._replace(netloc=target.netloc).geturl()
+
 
             content_type = self.request_parser.get_content_type(headers)
             content_type = (content_type or "").split(";", 1)[0].strip().lower()
@@ -1207,9 +1235,11 @@ class PtInjector:
                     original_value = json.dumps(value)
 
 
-            url, headers = self.apply_initial_redirect(url, headers)
+            if redirect:
+                url, headers = self.apply_initial_redirect(url, headers)
 
             yield {
+                "redirect": redirect,
                 "parameter": parameter_name,
                 "url": url,
                 "method": method,
@@ -1218,6 +1248,25 @@ class PtInjector:
                 "original_http_request": original_http_request,
                 "original_value": original_value,
             }
+
+        if place == "Host":
+            if args.request_file:
+                original_http_request = args.request_text
+            else:
+                original_http_request = self.request_parser.build_request(
+                    url=request_url,
+                    headers=self.http_headers.copy(),
+                    request_data =args.data,
+                )
+
+            for request_data in parse_and_yield_request(
+                "Host", original_http_request, original_http_request
+            ):
+                request_data["headers"]["Host"] = self.PLACEHOLDER_SYMBOL
+                yield request_data
+
+            return
+
 
         if self.PLACEHOLDER_EXISTS:
                 

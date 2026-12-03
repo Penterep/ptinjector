@@ -6,6 +6,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import requests
+from urllib.parse import parse_qs, urlsplit
+
 from ptinjector.ptinjector import PtInjector, INJECTION_MARKER, split_parameters
 from ptinjector.request_parser import InjectionRequestParser
 
@@ -43,10 +46,35 @@ def make_injector(path, content_type, body, parameters, request_file=True):
     injector.request_parser = InjectionRequestParser(injector.ptjsonlib, False, INJECTION_MARKER)
     injector.apply_initial_redirect = lambda url, headers: (url, headers)
     injector.send_initial_request = Mock()
+
+    injector.LOADED_DEFINITIONS = {"test": {}}
     return injector, args
 
 
 class MultipleParametersTest(unittest.TestCase):
+
+    def test_hash_payload_preserves_other_parameters(self):
+        payload = "' OR sleep(7.0)='#"
+
+        injector, args = make_injector(
+            "/inc/contacts.php?action=delete&iduser=1&idprofile=34",
+            None, "", "iduser", request_file=False,
+        )
+        request_data, = injector.generate_request_data(args)
+
+        injector._send_payload_request = Mock()
+        injector._send_payload(payload, request_data)
+
+        sent_url = injector._send_payload_request.call_args.args[0]
+        prepared = requests.Request("GET", sent_url).prepare()
+        parameters = parse_qs(urlsplit(prepared.path_url).query)
+
+        self.assertEqual(parameters, {
+            "action": ["delete"],
+            "iduser": [payload],
+            "idprofile": ["34"],
+        })
+
     def test_split_preserves_order_and_removes_whitespace_and_duplicates(self):
         self.assertEqual(split_parameters("login, password,login"), ["login", "password"])
         self.assertEqual(split_parameters("0,1"), ["0", "1"])

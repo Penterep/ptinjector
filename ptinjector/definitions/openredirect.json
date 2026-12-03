@@ -1,8 +1,10 @@
 {
     "description": "Open redirect",
     "vuln_code": "REDIR",
+    "redirect": false,
     "payloads": [
         {
+            
             "payload": [
                     "http://www.example.com",
                     "https://www.example.com",

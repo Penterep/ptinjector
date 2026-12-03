@@ -1,13 +1,15 @@
 {
+    
     "description": "Host Header Injection",
+    "place": "Host",
     "vuln_code": "HHI",
     "payloads": [
         {
                 "payload": [
-                    "example.com", "example.net", "example.org", "example.edu"
+                    "www.example.com"
                 ],
             "verify": [
-                "example.com", "example.net", "example.org", "example.edu"
+                "www.example.com"
             ],
             "type": "HOST_HEADER"
         }

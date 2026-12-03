@@ -138,12 +138,29 @@ class DefinitionsLoader:
         Returns:
             bool: True if the JSON data is valid, False otherwise.
         """
+        
+        
+
         required_top_level_keys = ["description", "payloads"]
         # Check top-level keys and their types
         if not json_data or not all(key in json_data for key in required_top_level_keys) or not isinstance(json_data["description"], str) or not isinstance(json_data["payloads"], list):
             #ptprinthelper.ptprint(f"Warning: File {definition_filename} is not of a valid structure. Please ensure that the file follows the correct structure and contains valid values.", "WARNING", condition=not self.use_json)
+
             return False
         else:
+            hodnota = json_data.get("redirect", True)  # Načtení hodnoty s výchozí hodnotou.
+            if not isinstance(hodnota, bool):       # Ověření, zda má hodnota typ bool.
+                return False
+
+
+            if "place" in json_data:
+                if json_data["place"] != "Host":
+                    return False
+
+            return True
+
+
+
             return True
 
 

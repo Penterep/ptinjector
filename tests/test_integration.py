@@ -142,11 +142,12 @@ class CliIntegrationTest(unittest.TestCase):
                 "ptinjector.ptinjector",
                 "-u",
                 url,
-                "-P",
-                parameter,
                 "-ts",
                 test_name,
             ]
+
+            if parameter is not None:
+                command.extend(["-P", parameter])
             command.extend(extra_args or [])
             command.append("-j")
             result = subprocess.run(
@@ -265,7 +266,7 @@ class CliIntegrationTest(unittest.TestCase):
         self.assertEqual(output["results"]["vulnerabilities"][0]["vulnCode"], "CRLF")
 
     def test_cli_finds_host_header_injection(self):
-        output = self.run_cli("/host?q=value", "q", "hhi")
+        output = self.run_cli("/host", None, "hhi")
         self.assertEqual(output["results"]["vulnerabilities"][0]["vulnCode"], "HHI")
 
     def test_cli_finds_command_injection_marker(self):
@@ -306,6 +307,17 @@ class CliIntegrationTest(unittest.TestCase):
         vulnerabilities = output["results"]["vulnerabilities"]
         self.assertEqual(len(vulnerabilities), 1)
         self.assertEqual(vulnerabilities[0]["vulnCode"], "SSRF")
+
+
+    def test_cli_finds_xss_in_host_header(self):
+        output = self.run_cli(
+            "/host", None, "xss",
+            extra_args=["-H", "Host: *"],
+        )
+        self.assertEqual(
+            output["results"]["vulnerabilities"][0]["vulnCode"],
+            "PTV-WEB-SANIT-OUTPUTENC",
+        )
 
     def test_cli_marks_network_failure_as_incomplete(self):
         output = self.run_cli(
