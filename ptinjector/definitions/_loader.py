@@ -154,12 +154,8 @@ class DefinitionsLoader:
 
 
             if "place" in json_data:
-                if json_data["place"] != "Host":
+                if json_data["place"] not in ("Host", "URL"):
                     return False
-
-            return True
-
-
 
             return True
 

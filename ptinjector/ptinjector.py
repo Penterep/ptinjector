@@ -1135,7 +1135,7 @@ class PtInjector:
 
             _req_data = self.request_parser.get_request_data(http_request)
             if (
-                place != "Host"
+                place not in ("Host", "URL")
                 and not self.PLACEHOLDER_EXISTS
                 and not _req_data
                 and not self.request_parser.has_query_params(args.request_text)
@@ -1145,7 +1145,7 @@ class PtInjector:
             parsed_url = urllib.parse.urlparse(args.url)
 
             if (
-                place != "Host"
+                place not in ("URL", "Host")
                 and not self.PLACEHOLDER_EXISTS
                 and not parsed_url.query
                 and not args.data
@@ -1156,7 +1156,7 @@ class PtInjector:
 
 
         
-        if args.parameter and place != "Host":
+        if args.parameter and place not in ("URL", "Host"):
             if not args.request_file:
                 http_request = self.request_parser.build_request(
                     url=args.url,
@@ -1271,7 +1271,7 @@ class PtInjector:
                 "original_value": original_value,
             }
 
-        if place == "Host":
+        if place in ("URL",  "Host"):
             if args.request_file:
                 original_http_request = args.request_text
             else:
@@ -1281,10 +1281,25 @@ class PtInjector:
                     request_data =args.data,
                 )
 
+            if place == "URL":
+                original_http_request = original_http_request.replace(
+                    self.PLACEHOLDER_SYMBOL, ""
+                )
+
             for request_data in parse_and_yield_request(
-                "Host", original_http_request, original_http_request
+                place , original_http_request, original_http_request
             ):
-                request_data["headers"]["Host"] = self.PLACEHOLDER_SYMBOL
+                if place == "Host":
+                    request_data["headers"]["Host"] = self.PLACEHOLDER_SYMBOL
+                else:
+                    parts = urlsplit(request_data["url"])
+                    query = parts.query
+
+                    if query and not query.endswith("&"):
+                        query += "&"
+
+                    query += self.PLACEHOLDER_SYMBOL
+                    request_data["url"] = parts._replace(query=query).geturl()
                 yield request_data
 
             return

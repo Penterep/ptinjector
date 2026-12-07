@@ -1,0 +1,16 @@
+{
+    "description": "JSONP Callback",
+    "vulnerability": "callback",
+    "place": "URL",
+    "payloads": [
+        {
+            "payload": [
+                "callback=ptinjector[RANDOM_10]"
+            ],
+            "verify": [
+                "\\Aptinjector[RANDOM_10]\\("
+            ],
+            "type": "REGEX"
+        }
+    ]
+}
