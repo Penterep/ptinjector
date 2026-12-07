@@ -34,6 +34,28 @@ class VulnerableTargetHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    @staticmethod
+    def wildcard_response(value):
+        connection = sqlite3.connect(":memory:")
+
+        try:
+            connection.execute("CREATE TABLE users (name TEXT)")
+            connection.executemany(
+                "INSERT INTO users (name) VALUES (?)",
+                [("Petr",), ("Jana",), ("Martin",)],
+            )
+
+            rows = connection.execute(
+                "SELECT name FROM users WHERE name LIKE ?",
+                (f"%{value}%",),
+            ).fetchall()
+        finally:
+            connection.close()
+
+        names = "\n".join(row[0] for row in rows)
+        return f"<html><body>\n{names}\n</body></html>"
+
+
     def do_GET(self):
         parsed_url = urlsplit(self.path)
         parameters = parse_qs(parsed_url.query)
@@ -103,6 +125,19 @@ class VulnerableTargetHandler(BaseHTTPRequestHandler):
                 if parsed_url.path == "/function"
                 else "normal page"
             )
+        elif parsed_url.path == "/wildcard":
+            body = self.wildcard_response(
+                parameters.get("q", [""])[0]
+            )
+
+        elif parsed_url.path == "/callback":
+            callback = parameters.get("callback", [""])[0]
+            data = json.dumps([{"name": "Petr"}])
+            body = f"{callback}({data});" if callback else data
+
+        elif parsed_url.path == "/callback-reflection":
+            callback = parameters.get("callback", [""])[0]
+            body = f"<html><body>{callback}([]);</body></html>"
         else:
             value = parameters.get("q", [""])[0]
             body = f"<html><body>{value}</body></html>"
@@ -178,6 +213,55 @@ class CliIntegrationTest(unittest.TestCase):
         output = json.loads(result.stdout)
         self.assertEqual(output["status"], "finished")
         return output
+
+    def test_cli_ignores_callback_reflection(self):
+        output = self.run_cli("/callback-reflection", None, "callback")
+
+        self.assertEqual(
+            output["results"]["vulnerabilities"],
+            [],
+        )
+
+    def test_cli_finds_callback(self):
+        for path in ("/callback", "/callback?neco=1"):
+            with self.subTest(path=path):
+                output = self.run_cli(path, None, "callback")
+                vulnerabilities = output["results"]["vulnerabilities"]
+
+                self.assertEqual(len(vulnerabilities), 1)
+                finding = vulnerabilities[0]
+                self.assertEqual(finding["vulnCode"], "callback")
+                self.assertRegex(
+                    finding["vulnResponse"],
+                    r"ptinjector\d{10}\(",
+                )
+
+                if "?neco=1" in path:
+                    self.assertIn("neco=1", finding["vulnRequest"])
+
+    def test_cli_ignores_wildcard_reflection(self):
+        output = self.run_cli(
+            "/?q=Petr", "q", "wildcard"
+        )
+
+        self.assertEqual(
+            output["results"]["vulnerabilities"], []
+        )
+
+    def test_cli_finds_wildcard_injection(self):
+        output = self.run_cli(
+            "/wildcard?q=Petr", "q", "wildcard"
+        )
+
+        vulnerabilities = output["results"]["vulnerabilities"]
+
+        self.assertEqual(len(vulnerabilities), 1)
+        self.assertEqual(
+            vulnerabilities[0]["vulnCode"], "wildcard"
+        )
+        self.assertIn(
+            "Jana", vulnerabilities[0]["vulnResponse2"]
+        )
 
     def test_cli_finds_python_function_injection(self):
         output = self.run_cli(
@@ -370,6 +454,8 @@ class CliIntegrationTest(unittest.TestCase):
         self.assertIn("results are incomplete", output["message"])
         self.assertTrue(output["results"]["properties"]["incomplete"])
         self.assertTrue(output["results"]["properties"]["requestErrors"])
+
+
 
 
 if __name__ == "__main__":

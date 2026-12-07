@@ -1,0 +1,18 @@
+{
+    "description": "Wildcard Injection",
+    "vulnerability": "wildcard",
+    "payloads": [
+        {
+            "payload": [
+                ["[RANDOM_10]", "%"],
+                ["[RANDOM_10]", "%%%"],
+                ["[RANDOM_10]", "%%%%%"],
+                ["[RANDOM_10]", "*"],
+                ["[RANDOM_10]", "***"],
+                ["[RANDOM_10]", "******"]
+            ],
+            "verify": [],
+            "type": "BOOLEAN"
+        }
+    ]
+}

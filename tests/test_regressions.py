@@ -647,6 +647,28 @@ class RedirectVerifierTest(unittest.TestCase):
 
 class BooleanVerifierTest(unittest.TestCase):
 
+    def test_static_wildcard_characters_are_not_a_finding(self):
+        cases = [
+            ("%", "<p>Progress: 100%</p>"),
+            ("*", "<p>Required field *</p>"),
+        ]
+
+        for payload, text in cases:
+            with self.subTest(payload=payload):
+                comparison = {
+                    "baseline": {"dynamic_models": []},
+                    "true_response": make_response(text=text),
+                    "false_response": make_response(text=text),
+                    "true_payload": "0123456789",
+                    "false_payload": payload,
+                }
+
+                self.assertFalse(
+                    BOOLEAN.check_if_vulnerable(
+                        comparison, [], None
+                    )
+                )
+
     def test_evidence_reuses_cleaned_responses(self):
         comparison = {
             "baseline": {

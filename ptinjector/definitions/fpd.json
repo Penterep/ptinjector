@@ -33,7 +33,6 @@
                     "../../../../../foo"
                 ],
             "verify": [
-                "error", "warning", "notice",
                 "(\/(bin|boot|dev|etc|home|lib|media|mnt|opt|proc|run|sbin|srv|sys|usr|tmp|var)\/)([^\\0\n ]+\/?)*",
                 "(?<![a-zA-Z0-9])([a-zA-Z]:\\\\(?:[a-zA-Z0-9_\\-.\\(\\)\\[\\]{}#@!$^&~]+\\\\)+[a-zA-Z0-9_\\-.\\(\\)\\[\\]{}#@!$^&~]+)(?!\\\\u[0-9a-fA-F]{4})"
             ],

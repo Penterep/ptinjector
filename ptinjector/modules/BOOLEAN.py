@@ -140,12 +140,23 @@ def remove_reflected_payload(text, payload, with_positions=False):
             return text, positions
         return text
 
-    payload_values = {payload, unquote(payload), unquote_plus(payload)}
+    payloads = [payload] if isinstance(payload, str) else payload
+    payload_values = set()
 
-    try:
-        payload_values.add(json.loads('"' + payload + '"'))
-    except json.JSONDecodeError:
-        pass
+    for value in payloads:
+        if not value:
+            continue
+
+        payload_values.update({
+            value,
+            unquote(value),
+            unquote_plus(value),
+        })
+
+        try:
+            payload_values.add(json.loads('"' + value + '"'))
+        except json.JSONDecodeError:
+            pass
 
     variants = set()
     for value in payload_values:
@@ -373,7 +384,7 @@ def prepare_boolean_response(comparison, variant):
     if variant not in cache:
         text, positions = remove_reflected_payload(
             comparison[f"{variant}_response"].text,
-            comparison[f"{variant}_payload"],
+            [comparison["true_payload"], comparison["false_payload"]],
             with_positions=True,
         )
 
@@ -386,13 +397,18 @@ def prepare_boolean_response(comparison, variant):
     return cache[variant]
 
 def check_if_vulnerable(comparison, verification_list, injector):
+    payloads = [
+        comparison["true_payload"],
+        comparison["false_payload"],
+    ]
+
     true_text = remove_reflected_payload(
         comparison["true_response"].text,
-        comparison["true_payload"],
+        payloads,
     )
     false_text = remove_reflected_payload(
         comparison["false_response"].text,
-        comparison["false_payload"],
+        payloads,
     )
 
     if true_text == false_text:

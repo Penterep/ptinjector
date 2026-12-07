@@ -12,12 +12,12 @@ where 'payloads' must contain a payload object itself containing: 'payload', 'ty
 - description: self-explanatory, description of the tested vulnerability
 - vulnerability: its name or some other identifier (for example PTV-WEB-SANIT-SQLINJ)
 - redirect: optional boolean controlling whether HTTP redirects are followed for this definition's test requests. Defaults to `true` when omitted. Set to `false` to inspect the direct response without following the redirect. Use JSON booleans (`true` or `false`), not strings such as `"false"`.
-- place: optional injection location. Currently, only the exact string `"Host"` is supported. When set, the definition tests the Host header once per payload, without requiring query or body parameters. When omitted, the usual parameter and placeholder selection applies. Other values are rejected when loading the definition.
+- place: optional injection location. Supported values are the exact strings `"Host"` and `"URL"`. `"Host"` tests the Host header; `"URL"` appends the payload to the URL query. Both modes work without existing query or body parameters and do not require `-P` or a placeholder. When omitted, the usual parameter and placeholder selection applies. Other values are rejected when loading the definition.
 - payloads: list of payload objects
 
 - payload (object): MUST contain the keys 'payload', 'type', 'verify' and optionally also 'tags', 'vars'
-- payload: nonempty list of strings to send to target, these strings can always contain '[RANDOM_N]' with some positive N which is replaced with random N digit number each run.
-- verify: nonempty list of strings to pass to verification module
+- payload: nonempty list of strings to send to the target. For `BOOLEAN`, use a list of two-string pairs instead; each pair is sent in order and its responses are compared. Strings can contain '[RANDOM_N]' with some positive N, which is replaced with a random N-digit string each run.
+- verify: nonempty list of strings to pass to the verification module. For `BOOLEAN`, an empty list (`[]`) is supported because detection compares responses without a predefined signature.
 - type: a string determining the type of verificator module to perform the checking, for module documentation see modules.md, supported types are those for which there is TYPE.py in the _modules_ directory
 - tags: this is optional field used to give the tool extra information about the particular payload object. This is used for performing only subsets of tests (lets say we know the target runs PostgreSQL, then we can test only payloads specific to it instead of all of those defined.) and also for defining payload object as templated - that is one whose payloads are not directly sent to target but rather used to generate multiple payloads.
 - vars: also optional field used for defining variables for templated payload objects, described below in the templates section
@@ -105,6 +105,59 @@ ptinjector -u 'http://www.penterepmail.loc/' -ts xss -vv -H 'Host: *'
 
 For this explicit Host placeholder with a URL supplied through `-u`, the initial request uses the URL's host and port. Subsequent payloads replace the Host header value while the connection target is still taken from the supplied URL. The injected Host value is not substituted into the destination URL.
 
+### JSONP callback
+
+The `callback` definition tests whether an endpoint wraps its response in a function call using a supplied callback name. It appends `callback=ptinjector[RANDOM_10]` to the URL query and reports the vulnerability code `callback` when the response body starts with that generated name immediately followed by `(`.
+
+```bash
+ptinjector -u 'http://www.penterepmail.loc/inc/contacts.json' -ts callback -vv
+ptinjector -u 'http://www.penterepmail.loc/inc/contacts.json?neco=1' -ts callback -vv
+```
+
+The complete definition is:
+
+```json
+{
+    "description": "JSONP Callback",
+    "vulnerability": "callback",
+    "place": "URL",
+    "payloads": [
+        {
+            "payload": ["callback=ptinjector[RANDOM_10]"],
+            "verify": ["\\Aptinjector[RANDOM_10]\\("],
+            "type": "REGEX"
+        }
+    ]
+}
+```
+
+#### Appending a query parameter
+
+Place `"place": "URL"` at the top level of a definition. In this mode, each payload supplies the complete query addition, such as `callback=foo`. The tool appends it once per payload instead of iterating over existing parameters. It inserts `?` for an empty query or `&` after an existing query, reusing a trailing `&` if present. Existing query parameters are preserved. `-P` does not select an injection point in this mode, and no `*` placeholder is needed.
+
+For example, with the generated name `ptinjector0123456789`:
+
+| Original request target | Request target with payload |
+| --- | --- |
+| `/inc/contacts.json` | `/inc/contacts.json?callback=ptinjector0123456789` |
+| `/inc/contacts.json?neco=1` | `/inc/contacts.json?neco=1&callback=ptinjector0123456789` |
+
+The mode also supports requests supplied through `-rf`, retaining their method, headers, and body while adding the query payload. Start with a URL without a `callback` parameter: an existing parameter is preserved, so it would produce two parameters with that name, whose handling depends on the application.
+
+#### Detection and evidence
+
+The loader substitutes the same ten-digit random marker into the payload and verification pattern. The `ptinjector` prefix makes the callback name a valid JavaScript identifier even when the marker starts with a digit.
+
+The `REGEX` pattern uses `\A` to require the beginning of the response body and `\(` to match a literal opening parenthesis. A response such as `ptinjector0123456789([{"name":"Petr"}]);` matches. The same text inside HTML, a name without the opening parenthesis, or leading whitespace does not match. Detection is case-sensitive and does not parse the remaining data as JavaScript or JSON.
+
+The matched prefix is highlighted in the response evidence. `REGEX` reuses the shared initial response as a baseline when available and sends no separate random control request. A finding is suppressed if the same verification pattern already matches that baseline. This definition uses the default redirect policy (`true`); the verifier also checks response bodies in the followed redirect chain.
+
+A finding establishes the callback response behavior. Whether another website can use it to read private data also depends on the endpoint's authentication, browser behavior, and the data returned.
+
+#### Validation coverage
+
+HTTP integration tests cover a URL without parameters, preservation of an existing query parameter, and rejection of the callback name and opening parenthesis reflected inside HTML instead of at the beginning of the response.
+
 ### Function injection
 
 The `function_injection` definition tests whether a request parameter can select an unintended function or static method. It replaces the selected parameter with a callable name; the application supplies the argument from its existing data. The other request parameters are preserved.
@@ -146,6 +199,59 @@ PHP's `var_dump` produces output directly. Python, Java, .NET, and VBScript retu
 The repository tests cover PHP sample outputs, representative signatures for the other four technologies, baseline suppression, and nonmatching responses including reflected callable names. Python additionally has HTTP integration tests for an application that renders the return value and one that discards it.
 
 During implementation, separate temporary HTTP targets verified the Java payload on OpenJDK 21 and the .NET payload on .NET 9, including null values and omitted output. Those runtime checks are not part of the repository's automated suite. PHP and ASP signatures were checked against sample outputs; native PHP and ASP/IIS execution was not verified as part of this change.
+
+### Wildcard injection
+
+The `wildcard` definition tests whether wildcard characters change the results of a search. It reuses the `BOOLEAN` response comparison module and reports the vulnerability code `wildcard`.
+
+```bash
+ptinjector -u 'https://app.example/search?q=Petr' -P q -ts wildcard -vv
+```
+
+Replace the example URL and parameter with your search endpoint. The definition contains six pairs:
+
+```json
+{
+    "description": "Wildcard Injection",
+    "vulnerability": "wildcard",
+    "payloads": [
+        {
+            "payload": [
+                ["[RANDOM_10]", "%"],
+                ["[RANDOM_10]", "%%%"],
+                ["[RANDOM_10]", "%%%%%"],
+                ["[RANDOM_10]", "*"],
+                ["[RANDOM_10]", "***"],
+                ["[RANDOM_10]", "******"]
+            ],
+            "verify": [],
+            "type": "BOOLEAN"
+        }
+    ]
+}
+```
+
+Each pair sends a random control string first, followed by the wildcard. All `[RANDOM_10]` placeholders use the same ten-digit string generated for the run, but a new control request is sent for each pair.
+
+#### Comparison and evidence
+
+In addition to the scanner's shared initial request, `BOOLEAN` establishes a baseline for each request template. It sends `ptinjector_invalid_` followed by the random marker twice, then sends the original parameter value twice. Comparing repeated requests identifies dynamic response regions, such as a changing timestamp or token. The baseline is reused for subsequent pairs in that template.
+
+The control and wildcard responses are normalized using the same set of both payloads and their URL, form, HTML, and JSON representations. Learned dynamic regions are then excluded. Applying the same replacements to both responses prevents static text such as `100%` or `Required field *` from creating an artificial difference. A finding is reported when the remaining response bodies differ.
+
+The report includes the control exchange in `vulnRequest` and `vulnResponse`, and the wildcard exchange in `vulnRequest2` and `vulnResponse2`. Differences are highlighted at their positions in the original responses. By default, the definition stops after its first positive pair for a parameter. Add `-k` to continue through all six pairs; JSON results retain one finding per vulnerability code.
+
+#### Interpretation and limits
+
+The percent payloads target `LIKE`-style patterns; the asterisk payloads target matching systems such as SQLite `GLOB`. Their meaning depends on the application's search syntax. Wildcard expansion can also occur in a parameterized query such as `LIKE ?`, so a wildcard finding does not establish that arbitrary SQL syntax can be injected.
+
+Response differences are a detection heuristic. Unexpected error pages, unrecognized dynamic content, or other application behavior can also change the response. Review the paired evidence to confirm that the wildcard changes search results. Applications may deliberately support wildcard searches; the security impact depends on whether this bypasses an intended restriction or exposes data that the user should not access.
+
+#### Validation coverage
+
+Repository tests cover a positive SQLite `LIKE` search, rejection of a page that only reflects its input, and regression cases for static percent and asterisk characters. The shared `BOOLEAN` tests also cover dynamic content and reuse of cleaned responses for evidence.
+
+Additional temporary HTTP checks exercised all six payloads against `LIKE`, `GLOB`, escaped `LIKE` patterns, and a page with constant results. Those pages included changing tokens, reflected inputs, and static wildcard characters. These additional checks are not part of the repository's automated suite.
 
 ### Templates
 It is likely that at least some of the payloads which are to be tested share a common portion requiring us to write multiple mutations of the same

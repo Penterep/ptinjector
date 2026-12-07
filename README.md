@@ -32,6 +32,16 @@ ptinjector -u https://www.example.com/?parameter1=abc&parameter2=def* -t XSS, SQ
 ptinjector -u http://192.168.0.3/admin/ping.php -d 'host=127.0.0.1*' -c 'PHPSESSID=cf0a2784f5b34228a016ec5' -H 'X-Forwarded-For:127.0.0.1' -p http://127.0.0.1:8080
 ```
 
+### JSONP callback
+
+The `callback` test appends a generated `callback` query parameter and checks that the response body starts with the generated function name followed by `(`. Existing query parameters are preserved. No `-P` option or `*` placeholder is needed.
+
+```bash
+ptinjector -u 'http://www.penterepmail.loc/inc/contacts.json' -ts callback -vv
+```
+
+See the [callback definition documentation](ptinjector/documentation/definitions.md#jsonp-callback) for examples with existing parameters, detection rules, and interpretation of findings.
+
 ## Request files and Base64 input
 
 `-rf` accepts either a path to a raw HTTP request file or the request bytes encoded as Base64. For example, to test the `query` parameter from a file:
@@ -51,6 +61,7 @@ When the separator is missing, a nonzero or invalid `Content-Length`, a `Transfe
    -u   --url                 <url>                Test URL
    -t   --test                <test>               Specify one or more tests to perform:
                                403_bypass            Test for 403 Bypass
+                               callback              Test for JSONP Callback
                                crlf                  Test for HTTP Response Splitting (CRLF Injection)
                                fpd                   Test for Full Path Disclosure
                                function_injection    Test for Function Injection
@@ -65,6 +76,7 @@ When the separator is missing, a nonzero or invalid `Content-Length`, a `Transfe
                                ssi                   Test for Server Side Includes (shtml)
                                ssrf                  Test for Server Side Request Forgery
                                ssti                  Test for Template Injection
+                               wildcard              Test for Wildcard Injection
                                xss                   Test for Cross Site Scripting
 
    -rf  --request_file        <request-file>       Set request-file.txt
