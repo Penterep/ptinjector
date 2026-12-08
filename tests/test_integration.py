@@ -267,7 +267,7 @@ class CliIntegrationTest(unittest.TestCase):
         output = self.run_cli(
             "/function?action=str&value=hello",
             "action",
-            "function_injection",
+            "function",
             extra_args=["-g", "python"],
         )
 
@@ -284,17 +284,17 @@ class CliIntegrationTest(unittest.TestCase):
         output = self.run_cli(
             "/function-no-output?action=str&value=hello",
             "action",
-            "function_injection",
+            "function",
             extra_args=["-g", "python"],
         )
 
         self.assertEqual(output["results"]["vulnerabilities"], [])
 
-    def assert_sqli_found(self, output):
+    def assert_sqli_found(self, output, expected_code):
         self.assertTrue(output["results"]["vulnerabilities"])
         self.assertEqual(
             output["results"]["vulnerabilities"][0]["vulnCode"],
-            "PTV-WEB-SANIT-SQLINJ",
+            expected_code,
         )
 
     def test_cli_finds_reflected_xss_against_local_target(self):
@@ -303,7 +303,7 @@ class CliIntegrationTest(unittest.TestCase):
         self.assertTrue(output["results"]["vulnerabilities"])
         self.assertEqual(
             output["results"]["vulnerabilities"][0]["vulnCode"],
-            "PTV-WEB-SANIT-OUTPUTENC",
+            "PTV-WEB-INJECT-XSSREFL",
         )
 
     def test_cli_preserves_post_cookies_headers_and_user_agent(self):
@@ -321,7 +321,7 @@ class CliIntegrationTest(unittest.TestCase):
 
         self.assertEqual(
             output["results"]["vulnerabilities"][0]["vulnCode"],
-            "PTV-WEB-SANIT-OUTPUTENC",
+            "PTV-WEB-INJECT-XSSREFL",
         )
 
     def test_cli_scans_parameter_from_request_file(self):
@@ -365,20 +365,20 @@ class CliIntegrationTest(unittest.TestCase):
         self.assertEqual(output["status"], "finished")
         self.assertEqual(
             output["results"]["vulnerabilities"][0]["vulnCode"],
-            "PTV-WEB-SANIT-OUTPUTENC",
+            "PTV-WEB-INJECT-XSSREFL",
         )
 
     def test_cli_finds_boolean_sqli_against_sqlite_target(self):
         output = self.run_cli("/boolean?id=1", "id", "sqli_boolean")
-        self.assert_sqli_found(output)
+        self.assert_sqli_found(output, "PTV-WEB-INJECT-SQLB")
 
     def test_cli_confirms_time_sqli_twice(self):
         output = self.run_cli("/time?id=1", "id", "sqli_time", timeout=30)
-        self.assert_sqli_found(output)
+        self.assert_sqli_found(output, "PTV-WEB-INJECT-SQLT")
 
     def test_cli_finds_error_based_sqli(self):
         output = self.run_cli("/error-sqli?q=value", "q", "sqli_error")
-        self.assert_sqli_found(output)
+        self.assert_sqli_found(output, "PTV-WEB-INJECT-SQLE")
 
     def test_cli_finds_open_redirect(self):
         output = self.run_cli("/redirect?next=value", "next", "openredirect")
@@ -439,7 +439,7 @@ class CliIntegrationTest(unittest.TestCase):
         )
         self.assertEqual(
             output["results"]["vulnerabilities"][0]["vulnCode"],
-            "PTV-WEB-SANIT-OUTPUTENC",
+            "PTV-WEB-INJECT-XSSREFL",
         )
 
     def test_cli_marks_network_failure_as_incomplete(self):
