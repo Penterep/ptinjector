@@ -62,9 +62,10 @@ When the separator is missing, a nonzero or invalid `Content-Length`, a `Transfe
    -t   --test                <test>               Specify one or more tests to perform:
                                403_bypass            Test for 403 Bypass
                                callback              Test for JSONP Callback
+                               code                  Test for Code Injection
                                crlf                  Test for HTTP Response Splitting (CRLF Injection)
                                fpd                   Test for Full Path Disclosure
-                               function_injection    Test for Function Injection
+                               function              Test for Function Injection
                                hhi                   Test for Host Header Injection
                                lfi                   Test for Local File Inclusion
                                rce                   Test for Remote Code Execution

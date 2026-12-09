@@ -1,6 +1,6 @@
 {
     "description": "Time-based SQL Injection",
-    "vulnerability": "PTV-WEB-SANIT-SQLINJ",
+    "vulnerability": "PTV-WEB-INJECT-SQLT",
     "payloads": [
         {
             "payload": "' OR sleep(PTINJECTORDELAY) OR 'a'='",

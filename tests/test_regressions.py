@@ -306,7 +306,7 @@ class RegexVerifierTest(unittest.TestCase):
         from ptinjector.definitions._loader import DefinitionsLoader
 
         definition = DefinitionsLoader.read_definition_file(
-            "function_injection.json"
+            "function.json"
         )
         baseline = make_response(text="normal page")
 
@@ -359,7 +359,7 @@ class RegexVerifierTest(unittest.TestCase):
         from ptinjector.definitions._loader import DefinitionsLoader
 
         definition = DefinitionsLoader.read_definition_file(
-            "function_injection.json"
+            "function.json"
         )
         verify = definition["payloads"][0]["verify"]
         baseline = make_response(text="normal page")
@@ -1144,6 +1144,36 @@ class ErrorHandlingTest(unittest.TestCase):
 
 
 class PayloadGeneratorTest(unittest.TestCase):
+    def test_numeric_markers_match_arithmetic_results(self):
+        import random
+        import re
+        from urllib.parse import unquote
+        from ptinjector import ptinjector as core
+
+        argv = [
+            "ptinjector", "-u", "http://127.0.0.1/?q=1",
+            "-ts", "sqli_union", "oscommand", "-j",
+        ]
+        with (
+            patch.object(sys, "argv", argv),
+            patch.object(core, "SCRIPTNAME", "ptinjector", create=True),
+            patch.object(core, "random", random.Random(2)),
+        ):
+            injector = core.PtInjector(core.parse_args())
+
+        self.assertRegex(injector.RANDOM_STRING, r"^[0-9]{10}$")
+        for name, definition in injector.LOADED_DEFINITIONS.items():
+            with self.subTest(definition=name):
+                payload = definition["payloads"][0]
+                expression = re.search(r"(\d+)\s*\*\s*10", unquote(payload["payload"][0]))
+                self.assertIsNotNone(expression)
+                response = make_response(text=str(int(expression[1]) * 10))
+                self.assertTrue(REGEX.check_if_vulnerable(
+                    [make_response(text="normal page"), response],
+                    payload["verify"],
+                    injector,
+                ))
+
     def test_mysql_time_operators_are_separated_from_sleep(self):
         import json
         import re

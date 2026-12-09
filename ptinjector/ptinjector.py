@@ -230,7 +230,10 @@ class PtInjector:
         self.parameter: str                                 = args.parameter
         self.keep_testing                                   = args.keep_testing
         self.PLACEHOLDER_SYMBOL: str                        = args.placeholder
-        self.RANDOM_STRING: str                             = ''.join([random.choice(ptcharsethelper.get_charset(["numbers"])) for i in range(10)])
+        # Arithmetic payloads must not lose leading digits when evaluated.
+        self.RANDOM_STRING: str = random.choice("123456789") + ''.join(
+            random.choice(ptcharsethelper.get_charset(["numbers"])) for _ in range(9)
+        )
         self.local_server_process                          = None
         self.scan_errors                                   = []
         self.consecutive_request_errors                    = 0

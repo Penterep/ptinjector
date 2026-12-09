@@ -10,7 +10,7 @@ where 'payloads' must contain a payload object itself containing: 'payload', 'ty
 
 ## definition.json file format
 - description: self-explanatory, description of the tested vulnerability
-- vulnerability: its name or some other identifier (for example PTV-WEB-SANIT-SQLINJ)
+- vulnerability: its name or some other identifier (for example PTV-WEB-INJECT-SQLU)
 - redirect: optional boolean controlling whether HTTP redirects are followed for this definition's test requests. Defaults to `true` when omitted. Set to `false` to inspect the direct response without following the redirect. Use JSON booleans (`true` or `false`), not strings such as `"false"`.
 - place: optional injection location. Supported values are the exact strings `"Host"` and `"URL"`. `"Host"` tests the Host header; `"URL"` appends the payload to the URL query. Both modes work without existing query or body parameters and do not require `-P` or a placeholder. When omitted, the usual parameter and placeholder selection applies. Other values are rejected when loading the definition.
 - payloads: list of payload objects
@@ -160,13 +160,13 @@ HTTP integration tests cover a URL without parameters, preservation of an existi
 
 ### Function injection
 
-The `function_injection` definition tests whether a request parameter can select an unintended function or static method. It replaces the selected parameter with a callable name; the application supplies the argument from its existing data. The other request parameters are preserved.
+The `function` definition tests whether a request parameter can select an unintended function or static method. It replaces the selected parameter with a callable name; the application supplies the argument from its existing data. The other request parameters are preserved.
 
 Select the parameter containing the callable name with `-P` and the target technology with `-g`:
 
 ```bash
 ptinjector -u 'https://app.example/index.php?action=show&id=10' \
-  -ts function_injection -P action -g php -vv
+  -ts function -P action -g php -vv
 ```
 
 Replace the example URL with your test endpoint. Use a benign existing action in the starting request: the tool also sends that unmodified request to obtain a baseline. The available technology selectors are `php`, `python`, `java`, `dotnet`, and `asp`. Without `-g`, all five payloads are selected.

@@ -1,6 +1,6 @@
 {
     "description": "Cross Site Scripting",
-    "vulnerability": "PTV-WEB-SANIT-OUTPUTENC",
+    "vulnerability": "PTV-WEB-INJECT-XSSREFL",
     "payloads": [
         {
             "payload": "'\"><foo[RANDOM_10]>\"'",
