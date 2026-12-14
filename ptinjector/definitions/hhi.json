@@ -1,7 +1,9 @@
 {
     
     "description": "Host Header Injection",
-    "place": "Host",
+    "target": {
+        "header": ["Host"]
+    },
     "vuln_code": "HHI",
     "payloads": [
         {

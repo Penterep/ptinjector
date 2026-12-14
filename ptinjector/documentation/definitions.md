@@ -1,14 +1,14 @@
-
 # Definitions
 
 Definitions are files which define payloads and methods of checking whether the target
 is vulnerable.
 
 The only supported definition format is .json, which MUST contain:
-'description', 'payloads' top level keys and optionally also 'vulnerability', 'redirect' and 'place' top level keys,
+'description', 'payloads' top level keys and optionally also 'vulnerability', 'redirect' and 'place' and 'target' top level keys,
 where 'payloads' must contain a payload object itself containing: 'payload', 'type', 'verify' and optionally 'tags' and 'vars' keys.
 
 ## definition.json file format
+
 - description: self-explanatory, description of the tested vulnerability
 - vulnerability: its name or some other identifier (for example PTV-WEB-INJECT-SQLU)
 - redirect: optional boolean controlling whether HTTP redirects are followed for this definition's test requests. Defaults to `true` when omitted. Set to `false` to inspect the direct response without following the redirect. Use JSON booleans (`true` or `false`), not strings such as `"false"`.
@@ -21,8 +21,9 @@ where 'payloads' must contain a payload object itself containing: 'payload', 'ty
 - type: a string determining the type of verificator module to perform the checking, for module documentation see modules.md, supported types are those for which there is TYPE.py in the _modules_ directory
 - tags: this is optional field used to give the tool extra information about the particular payload object. This is used for performing only subsets of tests (lets say we know the target runs PostgreSQL, then we can test only payloads specific to it instead of all of those defined.) and also for defining payload object as templated - that is one whose payloads are not directly sent to target but rather used to generate multiple payloads.
 - vars: also optional field used for defining variables for templated payload objects, described below in the templates section
+- target: optional restriction on selected input locations. Currently supports `{"header": ["Host"]}`, allowing the test only when placeholders occur in values of the listed headers. Header names are compared case-insensitively. Placeholders in other headers, header names, the URL, or the request body exclude the test. When `target` is omitted, no additional input restriction applies.
 
-### definition.json  minimal example
+### definition.json minimal example
 
 ```json
 {
@@ -34,6 +35,7 @@ where 'payloads' must contain a payload object itself containing: 'payload', 'ty
 ```
 
 where each paylod is
+
 ```json
 {
     "payload":[
@@ -73,9 +75,9 @@ For example, one payload object in a definition with `"redirect": false` can be 
 
 ```json
 {
-    "payload": ["http://[tested.domain]%0D%0A[RANDOM_10]:[RANDOM_10]"],
-    "verify": ["[RANDOM_10]:[RANDOM_10]"],
-    "type": "HEADER"
+  "payload": ["http://[tested.domain]%0D%0A[RANDOM_10]:[RANDOM_10]"],
+  "verify": ["[RANDOM_10]:[RANDOM_10]"],
+  "type": "HEADER"
 }
 ```
 
@@ -118,16 +120,16 @@ The complete definition is:
 
 ```json
 {
-    "description": "JSONP Callback",
-    "vulnerability": "callback",
-    "place": "URL",
-    "payloads": [
-        {
-            "payload": ["callback=ptinjector[RANDOM_10]"],
-            "verify": ["\\Aptinjector[RANDOM_10]\\("],
-            "type": "REGEX"
-        }
-    ]
+  "description": "JSONP Callback",
+  "vulnerability": "callback",
+  "place": "URL",
+  "payloads": [
+    {
+      "payload": ["callback=ptinjector[RANDOM_10]"],
+      "verify": ["\\Aptinjector[RANDOM_10]\\("],
+      "type": "REGEX"
+    }
+  ]
 }
 ```
 
@@ -137,9 +139,9 @@ Place `"place": "URL"` at the top level of a definition. In this mode, each payl
 
 For example, with the generated name `ptinjector0123456789`:
 
-| Original request target | Request target with payload |
-| --- | --- |
-| `/inc/contacts.json` | `/inc/contacts.json?callback=ptinjector0123456789` |
+| Original request target     | Request target with payload                               |
+| --------------------------- | --------------------------------------------------------- |
+| `/inc/contacts.json`        | `/inc/contacts.json?callback=ptinjector0123456789`        |
 | `/inc/contacts.json?neco=1` | `/inc/contacts.json?neco=1&callback=ptinjector0123456789` |
 
 The mode also supports requests supplied through `-rf`, retaining their method, headers, and body while adding the query payload. Start with a URL without a `callback` parameter: an existing parameter is preserved, so it would produce two parameters with that name, whose handling depends on the application.
@@ -171,13 +173,13 @@ ptinjector -u 'https://app.example/index.php?action=show&id=10' \
 
 Replace the example URL with your test endpoint. Use a benign existing action in the starting request: the tool also sends that unmodified request to obtain a baseline. The available technology selectors are `php`, `python`, `java`, `dotnet`, and `asp`. Without `-g`, all five payloads are selected.
 
-| Technology | Payload | Recognized response evidence |
-| --- | --- | --- |
-| `php` | [var_dump](https://www.php.net/manual/en/function.var-dump.php) | Any of `bool(`, `int(`, `float(`, `string(`, `array(`, `object(`, `NULL`, or `resource(`. |
-| `python` | [type](https://docs.python.org/3/library/functions.html#type) | A raw type representation such as `<class 'str'>` or `<class 'NoneType'>`. |
-| `java` | [java.util.Optional.ofNullable](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html) | `Optional[` or the complete marker `Optional.empty`. |
-| `dotnet` | [System.Convert.GetTypeCode](https://learn.microsoft.com/en-us/dotnet/api/system.convert.gettypecode?view=net-9.0) | A recognized TypeCode name, such as `String`, `Int32`, `Object`, or `Empty`, occupying the entire response body apart from whitespace. |
-| `asp` | [TypeName](https://www.vbsedit.com/html/49a1baa0-24a3-427b-ad6f-4ccc0e94dae0.asp) | A recognized VBScript type name, such as `String`, `Integer`, `Null`, or `Variant()`, occupying the entire response body apart from whitespace. |
+| Technology | Payload                                                                                                               | Recognized response evidence                                                                                                                    |
+| ---------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `php`      | [var_dump](https://www.php.net/manual/en/function.var-dump.php)                                                       | Any of `bool(`, `int(`, `float(`, `string(`, `array(`, `object(`, `NULL`, or `resource(`.                                                       |
+| `python`   | [type](https://docs.python.org/3/library/functions.html#type)                                                         | A raw type representation such as `<class 'str'>` or `<class 'NoneType'>`.                                                                      |
+| `java`     | [java.util.Optional.ofNullable](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html) | `Optional[` or the complete marker `Optional.empty`.                                                                                            |
+| `dotnet`   | [System.Convert.GetTypeCode](https://learn.microsoft.com/en-us/dotnet/api/system.convert.gettypecode?view=net-9.0)    | A recognized TypeCode name, such as `String`, `Int32`, `Object`, or `Empty`, occupying the entire response body apart from whitespace.          |
+| `asp`      | [TypeName](https://www.vbsedit.com/html/49a1baa0-24a3-427b-ad6f-4ccc0e94dae0.asp)                                     | A recognized VBScript type name, such as `String`, `Integer`, `Null`, or `Variant()`, occupying the entire response body apart from whitespace. |
 
 Each technology has one payload and uses the existing `REGEX` verifier. A matching response span is highlighted as evidence. When a baseline response is available, a finding is suppressed if any verification pattern for that payload already matches the baseline. Reflecting the callable name alone is not sufficient for a finding.
 
@@ -212,22 +214,22 @@ Replace the example URL and parameter with your search endpoint. The definition 
 
 ```json
 {
-    "description": "Wildcard Injection",
-    "vulnerability": "wildcard",
-    "payloads": [
-        {
-            "payload": [
-                ["[RANDOM_10]", "%"],
-                ["[RANDOM_10]", "%%%"],
-                ["[RANDOM_10]", "%%%%%"],
-                ["[RANDOM_10]", "*"],
-                ["[RANDOM_10]", "***"],
-                ["[RANDOM_10]", "******"]
-            ],
-            "verify": [],
-            "type": "BOOLEAN"
-        }
-    ]
+  "description": "Wildcard Injection",
+  "vulnerability": "wildcard",
+  "payloads": [
+    {
+      "payload": [
+        ["[RANDOM_10]", "%"],
+        ["[RANDOM_10]", "%%%"],
+        ["[RANDOM_10]", "%%%%%"],
+        ["[RANDOM_10]", "*"],
+        ["[RANDOM_10]", "***"],
+        ["[RANDOM_10]", "******"]
+      ],
+      "verify": [],
+      "type": "BOOLEAN"
+    }
+  ]
 }
 ```
 
@@ -254,17 +256,20 @@ Repository tests cover a positive SQLite `LIKE` search, rejection of a page that
 Additional temporary HTTP checks exercised all six payloads against `LIKE`, `GLOB`, escaped `LIKE` patterns, and a page with constant results. Those pages included changing tokens, reflected inputs, and static wildcard characters. These additional checks are not part of the repository's automated suite.
 
 ### Templates
+
 It is likely that at least some of the payloads which are to be tested share a common portion requiring us to write multiple mutations of the same
-payload. Templates can define such mutations in single payload object. 
+payload. Templates can define such mutations in single payload object.
 
 ### Template syntax and usage
+
 To create a template the tag: "payload_template" is added to the "tags" key and some syntax is used in the payload strings (so all this is inline, in what reffered to above as string1, string2...)
 
 - unquoted spaces are ignored
 - literals: are substrings between single quotes, multiple literals separated by spaces get concatenated to one string
-    - so ["string"] is the same as template payload: [" 'string' "] which is the same as payload: ["'str' 'ing'"].
+  - so ["string"] is the same as template payload: [" 'string' "] which is the same as payload: ["'str' 'ing'"].
 - curly braces '{' and '}' are used to mark literal string sets which are used for generating mutliple payload strings, for example we can write template for this payload object:
 - the only metacharacters are '{', '}', and ''', ','. single quote - for inserting literals, comma for separating values in sets.
+
 ```json
 "payload":[
     "' OR 1=1",
@@ -277,7 +282,9 @@ To create a template the tag: "payload_template" is added to the "tags" key and 
     "\" OR 1=1/*",
 ]
 ```
+
 Like this, using variables defined in templates/default.json:
+
 ```json
 "payload": [
     "{SQUOTE, DQUOTE} 'OR 1=1' {'', '--', '--+', '/*'}"

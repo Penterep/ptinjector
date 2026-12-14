@@ -38,10 +38,10 @@ def get_control(request_data, injector, control_id, force=False):
 
     return response
 
-def send_timing_payload(request_data, injector, payload):
+def send_timing_payload(request_data, injector, payload, log_group=None):
     errors_before = len(getattr(injector, "scan_errors", []))
     try:
-        response, dump = injector.run_payload_str(request_data, payload)
+        response, dump = injector.run_payload_str(request_data, payload, log_group=log_group)
     except RequestException:
         request_data.pop("time_control", None)
         raise
@@ -159,6 +159,7 @@ def run(payload_object, definition_contents, request_data, injector):
     threshold = expected_delay(payload_object.get("verify", []))
 
     for payload_index, payload_template in enumerate(payload_object["payload"]):
+        log_group = object()
         progressive = "PTINJECTORDELAY" in payload_template
         if progressive:
             if threshold is None:
@@ -182,7 +183,7 @@ def run(payload_object, definition_contents, request_data, injector):
                 request_data, injector, f"{control_id}-1"
             )
             response, dump = send_timing_payload(
-                request_data, injector, payload_str
+                request_data, injector, payload_str, log_group=log_group
             )
 
             responses = TimingResponses([baseline, response], progressive)
@@ -208,7 +209,7 @@ def run(payload_object, definition_contents, request_data, injector):
                         f"{control_id}-confirm-{confirmation}", force=True,
                     )
                     fresh_response, dump = send_timing_payload(
-                        request_data, injector, payload_str
+                        request_data, injector, payload_str, log_group=log_group
                     )
                     if len(getattr(injector, "scan_errors", [])) != errors_before:
                         responses.clear()

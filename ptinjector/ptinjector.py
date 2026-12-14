@@ -254,6 +254,44 @@ class PtInjector:
         self.payload_log = []
 
 
+
+    def is_target_allowed(self, definition_contents, request_data):
+        if "target" not in definition_contents:
+            return True
+
+        target = definition_contents["target"]
+        allowed_headers = [
+            name.casefold() for name in target["header"]
+        ]
+
+        for field in ("url", "data"):
+            value = request_data.get(field) or ""
+
+            if self.PLACEHOLDER_SYMBOL in value:
+                return False
+
+        selected_headers = []
+
+        for header_name, header_value in request_data.get("headers", {}).items():
+
+            if self.PLACEHOLDER_SYMBOL in header_name:
+                return False
+
+            if self.PLACEHOLDER_SYMBOL in header_value:
+                selected_headers.append(header_name.casefold())
+
+
+
+        if not selected_headers:
+            return False
+
+        for header in selected_headers:
+            if header not in allowed_headers:
+                return False
+
+        return True 
+
+
     def validate_requested_parameter(self, http_request, parameter):
         if not parameter:
             return
@@ -311,7 +349,19 @@ class PtInjector:
             ptprinthelper.ptprint("\r" + bar, bullet_type="ADDITIONS", condition=  not self.use_json, colortext=True, flush=True, end="", clear_to_eol=True,)
 
     def write_payload_log(self):
-        for entry in self.payload_log:
+        last_by_group = {}
+
+        for index, entry in enumerate(self.payload_log):
+            group = entry.get("log_group")
+            if group is not None:
+                last_by_group[group] = index
+
+        for index, entry in enumerate(self.payload_log):
+            group = entry.get("log_group")
+
+            if group is not None and last_by_group[group] != index:
+                continue
+
             if entry["successful"]:
                 self.ptjsonlib.add_to_log(f"    **{entry['payload']}**")
             else:
@@ -380,12 +430,13 @@ class PtInjector:
         return modules
 
 
-    def run_payload_str(self, request_data, payload_str):
-        self.print_message(f"Sending payload: {payload_str}", bullet_type = "ADDITIONS", condition= self.args.verbose and not self.use_json, colortext=True, flush=True, end="\n")
+    def run_payload_str(self, request_data, payload_str, log_group=None):
+        self.print_message(f"Sending payload: {payload_str}", bullet_type = "ADDITIONS", condition= self.args.verbose and not self.use_json, colortext=True, flush=True, end="\n", indent=8)
         self.payload_log.append(
             {
                 "payload": payload_str,
-                "successful": False
+                "successful": False,
+                "log_group": log_group,
             }
         )
         result = self._send_payload(payload_str, request_data)
@@ -563,6 +614,7 @@ class PtInjector:
             condition=not self.use_json,
             colortext=False,
             clear_to_eol=True,
+            indent=8,
         )
 
 
@@ -721,7 +773,8 @@ class PtInjector:
                 redirect=definition_contents.get("redirect", True),
                 place=definition_contents.get("place"),
             ):
-                    
+                if not self.is_target_allowed(definition_contents, request_data):
+                    continue
                 key = (
                     definition_contents.get("place"),
                     request_data["parameter"],
@@ -858,10 +911,17 @@ class PtInjector:
             completion_message = f"Scan completed with {len(self.scan_errors)} request error(s); results are incomplete."
             self.ptjsonlib.add_properties({"incomplete": True, "requestErrors": self.scan_errors})
 
-        self.print_message(completion_message or "Finished", "TITLE", condition=not self.use_json, clear_to_eol=True, newline_above=True)
         if self.progress_active:
-            ptprinthelper.ptprint("\n", end="", flush=True)
             self.progress_active = False
+            ptprinthelper.ptprint("\r\033[2K", end="", flush=True)
+
+        self.print_message(
+            completion_message or "Finished",
+            "TITLE",
+            condition=not self.use_json,
+            clear_to_eol=True,
+            newline_above=True,
+        )
         if self.use_json:
             self.ptjsonlib.set_status("finished", completion_message)
             print(self.ptjsonlib.get_result_json())

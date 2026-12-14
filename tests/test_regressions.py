@@ -30,7 +30,7 @@ class RecordingInjector:
         self.responses = iter(responses)
         self.payloads = []
 
-    def run_payload_str(self, request_data, payload):
+    def run_payload_str(self, request_data, payload, log_group=None):
         self.payloads.append(payload)
         return next(self.responses), {"request": payload, "response": ""}
 
