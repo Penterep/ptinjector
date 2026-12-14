@@ -254,6 +254,44 @@ class PtInjector:
         self.payload_log = []
 
 
+
+    def is_target_allowed(self, definition_contents, request_data):
+        if "target" not in definition_contents:
+            return True
+
+        target = definition_contents["target"]
+        allowed_headers = [
+            name.casefold() for name in target["header"]
+        ]
+
+        for field in ("url", "data"):
+            value = request_data.get(field) or ""
+
+            if self.PLACEHOLDER_SYMBOL in value:
+                return False
+
+        selected_headers = []
+
+        for header_name, header_value in request_data.get("headers", {}).items():
+
+            if self.PLACEHOLDER_SYMBOL in header_name:
+                return False
+
+            if self.PLACEHOLDER_SYMBOL in header_value:
+                selected_headers.append(header_name.casefold())
+
+
+
+        if not selected_headers:
+            return False
+
+        for header in selected_headers:
+            if header not in allowed_headers:
+                return False
+
+        return True 
+
+
     def validate_requested_parameter(self, http_request, parameter):
         if not parameter:
             return
@@ -311,7 +349,19 @@ class PtInjector:
             ptprinthelper.ptprint("\r" + bar, bullet_type="ADDITIONS", condition=  not self.use_json, colortext=True, flush=True, end="", clear_to_eol=True,)
 
     def write_payload_log(self):
-        for entry in self.payload_log:
+        last_by_group = {}
+
+        for index, entry in enumerate(self.payload_log):
+            group = entry.get("log_group")
+            if group is not None:
+                last_by_group[group] = index
+
+        for index, entry in enumerate(self.payload_log):
+            group = entry.get("log_group")
+
+            if group is not None and last_by_group[group] != index:
+                continue
+
             if entry["successful"]:
                 self.ptjsonlib.add_to_log(f"    **{entry['payload']}**")
             else:
@@ -380,12 +430,13 @@ class PtInjector:
         return modules
 
 
-    def run_payload_str(self, request_data, payload_str):
-        self.print_message(f"Sending payload: {payload_str}", bullet_type = "ADDITIONS", condition= self.args.verbose and not self.use_json, colortext=True, flush=True, end="\n")
+    def run_payload_str(self, request_data, payload_str, log_group=None):
+        self.print_message(f"Sending payload: {payload_str}", bullet_type = "ADDITIONS", condition= self.args.verbose and not self.use_json, colortext=True, flush=True, end="\n", indent=8)
         self.payload_log.append(
             {
                 "payload": payload_str,
-                "successful": False
+                "successful": False,
+                "log_group": log_group,
             }
         )
         result = self._send_payload(payload_str, request_data)
@@ -563,6 +614,7 @@ class PtInjector:
             condition=not self.use_json,
             colortext=False,
             clear_to_eol=True,
+            indent=8,
         )
 
 
@@ -687,14 +739,14 @@ class PtInjector:
            
 
             if confirmed:
-                self.print_message(f"Vulnerable to {vulnerability_description}", "VULN", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=8)
+                self.print_message("Vulnerable", "VULN", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=8)
                 self.print_message(f"Executed payloads:", "TITLE", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=12)
                 for c in confirmed:
                     self.print_message(c, "TEXT", condition=not self.use_json, colortext=False, indent=16)
             elif incomplete:
                 self.print_message(f"Inconclusive test for {vulnerability_description} due to request errors", "WARNING", condition=not self.use_json, colortext=False, clear_to_eol=True, indent=8)
             else:
-                self.print_message(f"Not vulnerable to {vulnerability_description}", "OK", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=8)
+                self.print_message("Not vulnerable", "OK", condition=not self.use_json, colortext=True, clear_to_eol=True, indent=8)
 
         print_results_for_parameter(parameter=parameter, confirmed=confirmed_payloads, sent_list=sent_payloads)
 
@@ -710,65 +762,89 @@ class PtInjector:
         self.send_initial_request(args)
         self.prepare_initial_redirect()
 
+        tests_by_parameter = {}
+
         self.progress_completed = 0
         self.progress_total = 0
 
-        for definition in self.LOADED_DEFINITIONS.values():
-            parameter_count = sum(1 for _ in self.generate_request_data(args,   redirect=definition.get("redirect", True),place=definition.get("place"), ))
-            self.progress_total += (
-            self.calculate_number_of_payloads(
-                definition.get("payloads", [])
-            )
-            * parameter_count
-        )
+        for vulnerability_name, definition_contents in self.LOADED_DEFINITIONS.items():
+            for request_data in self.generate_request_data(
+                args,
+                redirect=definition_contents.get("redirect", True),
+                place=definition_contents.get("place"),
+            ):
+                if not self.is_target_allowed(definition_contents, request_data):
+                    continue
+                key = (
+                    definition_contents.get("place"),
+                    request_data["parameter"],
+                )        
+
+                if key not in tests_by_parameter:
+                    tests_by_parameter[key] = []
+
+                tests_by_parameter[key].append(
+                    (vulnerability_name, definition_contents, request_data)
+                )
+
+                self.progress_total += self.calculate_number_of_payloads(
+                    definition_contents.get("payloads", [])
+                )
+
+
         self.progress_active = (
             self.progress_total > 0 and not self.use_json
         )
         
-        for vulnerability_name, definition_contents in self.LOADED_DEFINITIONS.items():
+        for key, parameter_tests in tests_by_parameter.items():
+            parameter = key[1]
+
             if self.abort_scan:
                 break
-            if not definition_contents.get("payloads", False):
-                vulnerability_description = definition_contents.get('description', vulnerability_name) 
-                self.print_message(
-                    f"No payloads available to test for {vulnerability_description} vulnerability"
-                    + bool(self.args.technology)
-                    * f" with chosen technology: {', '.join(self.args.technology)}",
-                    "WARNING",
-                    condition=not self.use_json,
-                    colortext=False,
-                    clear_to_eol=True,
-                )
-                continue
 
-            self.is_valid_request(args, place=definition_contents.get("place"))
-            vulnerability_description: str = definition_contents.get('description', vulnerability_name)
-            self.ptjsonlib.add_to_log(f"Testing for [{vulnerability_description}] vulnerability")
             self.print_message(
-                "Testing: " + (vulnerability_description or vulnerability_name.upper()),
-                "TITLE",
-                colortext=True,
-                condition=not self.use_json,
-                newline_above=True,
-            )
+                                f"Testing parameter: <{ptprinthelper.get_colored_text(parameter, 'TITLE')}>",
+                                "TITLE",
+                                condition=not self.use_json,
+                                colortext=False,
+                                clear_to_eol=True,
+                                newline_above=True,
+                                indent=0
+                            )
+            for vulnerability_name, definition_contents, request_data in parameter_tests:
+
+                if not definition_contents.get("payloads", False):
+                    
+                    vulnerability_description = definition_contents.get('description', vulnerability_name) 
+                    self.print_message(
+                        f"No payloads available to test for {vulnerability_description} vulnerability"
+                        + bool(self.args.technology)
+                        * f" with chosen technology: {', '.join(self.args.technology)}",
+                        "WARNING",
+                        condition=not self.use_json,
+                        colortext=False,
+                        clear_to_eol=True,
+                    )
+                    continue
+
+                self.is_valid_request(args, place=definition_contents.get("place"))
+                vulnerability_description: str = definition_contents.get('description', vulnerability_name)
+                self.ptjsonlib.add_to_log(f"Testing for [{vulnerability_description}] vulnerability")
+                self.print_message(
+                    (vulnerability_description or vulnerability_name.upper()),
+                    "TITLE",
+                    colortext=True,
+                    condition=not self.use_json,
+                    newline_above=True,
+                    indent=4
+                )
 
 
-            for request_data in self.generate_request_data(
-                args, redirect=definition_contents.get("redirect", True),  place=definition_contents.get("place")
-            ):
-                parameter = request_data['parameter']
+           
                 self.ptjsonlib.add_to_log(f"Testing [{parameter}] parameter")
                 self.ptjsonlib.add_to_log("Send payloads:")
 
-                self.print_message(
-                    f"Testing parameter: <{ptprinthelper.get_colored_text(parameter, 'TITLE')}>",
-                    "TITLE",
-                    condition=not self.use_json,
-                    colortext=False,
-                    clear_to_eol=True,
-                    newline_above=False,
-                    indent=4
-                )
+                
 
 
 
@@ -835,10 +911,17 @@ class PtInjector:
             completion_message = f"Scan completed with {len(self.scan_errors)} request error(s); results are incomplete."
             self.ptjsonlib.add_properties({"incomplete": True, "requestErrors": self.scan_errors})
 
-        self.print_message(completion_message or "Finished", "TITLE", condition=not self.use_json, clear_to_eol=True, newline_above=True)
         if self.progress_active:
-            ptprinthelper.ptprint("\n", end="", flush=True)
             self.progress_active = False
+            ptprinthelper.ptprint("\r\033[2K", end="", flush=True)
+
+        self.print_message(
+            completion_message or "Finished",
+            "TITLE",
+            condition=not self.use_json,
+            clear_to_eol=True,
+            newline_above=True,
+        )
         if self.use_json:
             self.ptjsonlib.set_status("finished", completion_message)
             print(self.ptjsonlib.get_result_json())

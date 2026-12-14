@@ -389,7 +389,7 @@ class CliIntegrationTest(unittest.TestCase):
         self.assertEqual(output["results"]["vulnerabilities"][0]["vulnCode"], "CRLF")
 
     def test_cli_finds_host_header_injection(self):
-        output = self.run_cli("/host", None, "hhi")
+        output = self.run_cli("/host", None, "hhi", extra_args=["-H", "Host: *"],)
         self.assertEqual(output["results"]["vulnerabilities"][0]["vulnCode"], "HHI")
 
     def test_cli_finds_command_injection_marker(self):

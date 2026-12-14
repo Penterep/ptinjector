@@ -35,6 +35,29 @@
         "verify": [],
         "type": "BOOLEAN"
 
+    },
+    {
+        "payload":
+        [
+            [
+            "[VALUE]\" and \"a\"=\"a",
+            "[VALUE]' and \"a\"=\"b"
+            ]
+        ],
+        "verify": [],
+        "type": "BOOLEAN"
+    },
+    {
+        "payload":
+        [
+            [
+                "\" or \"a\"=\"a\")-- ",
+                "\" or \"a\"=\"b\")-- "
+            ]
+        ],
+        "verify": [],
+        "type": "BOOLEAN"
+
     }
     ]
 }

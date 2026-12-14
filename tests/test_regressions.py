@@ -30,7 +30,7 @@ class RecordingInjector:
         self.responses = iter(responses)
         self.payloads = []
 
-    def run_payload_str(self, request_data, payload):
+    def run_payload_str(self, request_data, payload, log_group=None):
         self.payloads.append(payload)
         return next(self.responses), {"request": payload, "response": ""}
 
@@ -1136,11 +1136,14 @@ class ErrorHandlingTest(unittest.TestCase):
             print_mock.side_effect = lambda message, *args, **kwargs: events.append(message)
             injector.run(args)
 
-        self.assertLess(events.index("Testing: Test vulnerability"), events.index("payload"))
+        self.assertLess(events.index("Test vulnerability"), events.index("payload"))
         parameter_event = next(
             event for event in events if isinstance(event, str) and event.startswith("Testing parameter:")
         )
-        self.assertLess(events.index(parameter_event), events.index("payload"))
+        self.assertLess(
+            events.index(parameter_event),
+            events.index("Test vulnerability"),
+        )
 
 
 class PayloadGeneratorTest(unittest.TestCase):

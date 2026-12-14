@@ -152,10 +152,27 @@ class DefinitionsLoader:
             if not isinstance(hodnota, bool):       # Ověření, zda má hodnota typ bool.
                 return False
 
-
             if "place" in json_data:
                 if json_data["place"] not in ("Host", "URL"):
                     return False
+
+            if "target" in json_data:
+
+                target = json_data["target"]
+                
+                if not isinstance(target, dict):
+                    return False
+
+                headers = target.get("header")
+
+                if not isinstance(headers, list) or not headers:
+                    return False
+
+                for header in headers:
+                    if not isinstance(header, str) or not header.strip():
+                        return False
+
+            
 
             return True
 
