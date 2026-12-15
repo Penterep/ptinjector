@@ -1,5 +1,6 @@
 {
     "description": "Remote File Inclusion",
+    "vuln_code": "PTV-WEB-INJECT-RFI",
     "payloads": [
         {
             "payload": [

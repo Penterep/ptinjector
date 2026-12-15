@@ -1,6 +1,6 @@
 {
     "description": "Server Side Request Forgery",
-    "vuln_code": "SSRF",
+    "vuln_code": "PTV-WEB-INJECT-SSRFEXT",
     "payloads": [
         {
             "payload": "[URL]",

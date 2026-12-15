@@ -1,5 +1,6 @@
 {
     "description": "Template Injection",
+    "vuln_code": "PTV-WEB-INJECT-SSTI",
     "payloads": [
         {
             "payload":[

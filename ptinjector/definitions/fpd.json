@@ -1,5 +1,6 @@
 {
     "description": "Full Path Disclosure",
+    "vuln_code": "PTV-WEB-INJECT-FPD",
     "payloads": [
     {
             "payload": [

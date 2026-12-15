@@ -1,6 +1,6 @@
 {
     "description": "HTTP Response Splitting (CRLF Injection)",
-    "vuln_code": "CRLF",
+    "vuln_code": "PTV-WEB-INJECT-CRLF",
     "redirect": false,
     "payloads": [
         {

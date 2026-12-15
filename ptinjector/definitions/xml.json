@@ -1,0 +1,19 @@
+{
+    "description": "XML injection",
+    "vuln_code": "PTV-WEB-INJECT-XML",
+    "payloads": [
+        {
+            "payload": [
+                "<ptinjector[RANDOM_8]>",
+                "</ptinjector[RANDOM_8]>",
+                "<ptinjector[RANDOM_8]>[RANDOM_8]</ptinjector[RANDOM_8]>"
+            ],
+            "verify": [
+                "<ptinjector[RANDOM_8]>",
+                "</ptinjector[RANDOM_8]>",
+                "<ptinjector[RANDOM_8]>[RANDOM_8]</ptinjector[RANDOM_8]>"
+            ],
+            "type": "REGEX"
+        }
+    ]
+}

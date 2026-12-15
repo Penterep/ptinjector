@@ -20,6 +20,7 @@ import argparse
 import atexit
 from contextlib import closing
 import base64
+from http.cookies import CookieError
 from urllib.parse import urljoin, urlsplit
 import random
 import re
@@ -1639,6 +1640,25 @@ def main():
         script = PtInjector(args)
         completed = script.run(args)
         return 0 if completed else 2
+    except CookieError as error:
+        message = f"Invalid Cookie header: {error}"
+        report = script.ptjsonlib if script is not None else ptjsonlib.PtJsonLib()
+        request_errors = list(getattr(script, "scan_errors", []))
+        request_errors.append({
+            "context": "preparing request cookies",
+            "type": "CookieError",
+            "message": str(error),
+        })
+        report.add_properties({
+            "incomplete": True,
+            "requestErrors": request_errors,
+        })
+        report.set_status("error", message)
+        if args.json:
+            print(report.get_result_json())
+        else:
+            ptprinthelper.ptprint(message, "ERROR", clear_to_eol=True, newline_above=True)
+        return 2
     finally:
         if script is not None:
             script.stop_local_server()

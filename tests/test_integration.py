@@ -230,7 +230,7 @@ class CliIntegrationTest(unittest.TestCase):
 
                 self.assertEqual(len(vulnerabilities), 1)
                 finding = vulnerabilities[0]
-                self.assertEqual(finding["vulnCode"], "callback")
+                self.assertEqual(finding["vulnCode"], "PTV-WEB-INJECT-CALLBACK")
                 self.assertRegex(
                     finding["vulnResponse"],
                     r"ptinjector\d{10}\(",
@@ -257,7 +257,7 @@ class CliIntegrationTest(unittest.TestCase):
 
         self.assertEqual(len(vulnerabilities), 1)
         self.assertEqual(
-            vulnerabilities[0]["vulnCode"], "wildcard"
+            vulnerabilities[0]["vulnCode"], "PTV-WEB-INJECT-WILDCARD"
         )
         self.assertIn(
             "Jana", vulnerabilities[0]["vulnResponse2"]
@@ -274,7 +274,7 @@ class CliIntegrationTest(unittest.TestCase):
         vulnerabilities = output["results"]["vulnerabilities"]
         self.assertEqual(len(vulnerabilities), 1)
         self.assertEqual(
-            vulnerabilities[0]["vulnCode"], "function_injection"
+            vulnerabilities[0]["vulnCode"], "PTV-WEB-INJECT-FN"
         )
         self.assertIn(
             "<class 'str'>", vulnerabilities[0]["vulnResponse"]
@@ -382,21 +382,21 @@ class CliIntegrationTest(unittest.TestCase):
 
     def test_cli_finds_open_redirect(self):
         output = self.run_cli("/redirect?next=value", "next", "openredirect")
-        self.assertEqual(output["results"]["vulnerabilities"][0]["vulnCode"], "REDIR")
+        self.assertEqual(output["results"]["vulnerabilities"][0]["vulnCode"], "PTV-WEB-INJECT-REDIR")
 
     def test_cli_finds_crlf_header_injection(self):
         output = self.run_cli("/crlf?q=value", "q", "crlf")
-        self.assertEqual(output["results"]["vulnerabilities"][0]["vulnCode"], "CRLF")
+        self.assertEqual(output["results"]["vulnerabilities"][0]["vulnCode"], "PTV-WEB-INJECT-CRLF")
 
     def test_cli_finds_host_header_injection(self):
         output = self.run_cli("/host", None, "hhi", extra_args=["-H", "Host: *"],)
-        self.assertEqual(output["results"]["vulnerabilities"][0]["vulnCode"], "HHI")
+        self.assertEqual(output["results"]["vulnerabilities"][0]["vulnCode"], "PTV-WEB-INJECT-HHI")
 
     def test_cli_finds_command_injection_marker(self):
         output = self.run_cli("/command?q=value", "q", "oscommand", timeout=60)
         self.assertEqual(
             output["results"]["vulnerabilities"][0]["vulnCode"],
-            "Command injection",
+            "PTV-WEB-INJECT-OSCOM",
         )
 
     def test_cli_completes_command_injection_scan_against_safe_target(self):
@@ -429,7 +429,7 @@ class CliIntegrationTest(unittest.TestCase):
 
         vulnerabilities = output["results"]["vulnerabilities"]
         self.assertEqual(len(vulnerabilities), 1)
-        self.assertEqual(vulnerabilities[0]["vulnCode"], "SSRF")
+        self.assertEqual(vulnerabilities[0]["vulnCode"], "PTV-WEB-INJECT-SSRFEXT")
 
 
     def test_cli_finds_xss_in_host_header(self):

@@ -172,8 +172,6 @@ class DefinitionsLoader:
                     if not isinstance(header, str) or not header.strip():
                         return False
 
-            
-
             return True
 
 
