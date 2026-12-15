@@ -1,6 +1,6 @@
 {
     "description": "Error-based SQL Injection",
-    "vulnerability": "PTV-WEB-INJECT-SQLE",
+    "vuln_code": "PTV-WEB-INJECT-SQLE",
     "payloads": [
         {
             "payload": [

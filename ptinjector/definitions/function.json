@@ -1,6 +1,6 @@
 {
     "description": "Function Injection",
-    "vulnerability": "function_injection",
+    "vuln_code": "PTV-WEB-INJECT-FN",
     "payloads": [
 
     {

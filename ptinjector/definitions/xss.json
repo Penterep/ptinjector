@@ -1,9 +1,9 @@
 {
     "description": "Cross Site Scripting",
-    "vulnerability": "PTV-WEB-INJECT-XSSREFL",
+    "vuln_code": "PTV-WEB-INJECT-XSSREFL",
     "payloads": [
         {
-            "payload": "'\"><foo[RANDOM_10]>\"'",
+            "payload": "'\"><foo[RANDOM_10]>",
             "verify": [
                 "foo[RANDOM_10]"
             ],

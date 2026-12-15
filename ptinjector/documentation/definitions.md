@@ -4,13 +4,14 @@ Definitions are files which define payloads and methods of checking whether the 
 is vulnerable.
 
 The only supported definition format is .json, which MUST contain:
-'description', 'payloads' top level keys and optionally also 'vulnerability', 'redirect' and 'place' and 'target' top level keys,
+'description', 'payloads' top level keys and optionally also 'vuln_code', 'vulnerability', 'redirect', 'place' and 'target' top level keys,
 where 'payloads' must contain a payload object itself containing: 'payload', 'type', 'verify' and optionally 'tags' and 'vars' keys.
 
 ## definition.json file format
 
 - description: self-explanatory, description of the tested vulnerability
-- vulnerability: its name or some other identifier (for example PTV-WEB-INJECT-SQLU)
+- vuln_code: vulnerability identifier reported as `vulnCode` in JSON output (for example `PTV-WEB-INJECT-SQLU`).
+- vulnerability: legacy name for the same identifier. If both keys are present, this value takes precedence.
 - redirect: optional boolean controlling whether HTTP redirects are followed for this definition's test requests. Defaults to `true` when omitted. Set to `false` to inspect the direct response without following the redirect. Use JSON booleans (`true` or `false`), not strings such as `"false"`.
 - place: optional injection location. Supported values are the exact strings `"Host"` and `"URL"`. `"Host"` tests the Host header; `"URL"` appends the payload to the URL query. Both modes work without existing query or body parameters and do not require `-P` or a placeholder. When omitted, the usual parameter and placeholder selection applies. Other values are rejected when loading the definition.
 - payloads: list of payload objects
@@ -28,7 +29,7 @@ where 'payloads' must contain a payload object itself containing: 'payload', 'ty
 ```json
 {
     "description": "vulnerability",
-    "vulnerability": "ID",
+    "vuln_code": "ID",
     "payloads": [payload1, payload2, ... payloadN]
 }
 
@@ -109,7 +110,7 @@ For this explicit Host placeholder with a URL supplied through `-u`, the initial
 
 ### JSONP callback
 
-The `callback` definition tests whether an endpoint wraps its response in a function call using a supplied callback name. It appends `callback=ptinjector[RANDOM_10]` to the URL query and reports the vulnerability code `callback` when the response body starts with that generated name immediately followed by `(`.
+The `callback` definition tests whether an endpoint wraps its response in a function call using a supplied callback name. It appends `callback=ptinjector[RANDOM_10]` to the URL query and reports the vulnerability code `PTV-WEB-INJECT-CALLBACK` when the response body starts with that generated name immediately followed by `(`.
 
 ```bash
 ptinjector -u 'http://www.penterepmail.loc/inc/contacts.json' -ts callback -vv
@@ -121,7 +122,7 @@ The complete definition is:
 ```json
 {
   "description": "JSONP Callback",
-  "vulnerability": "callback",
+  "vuln_code": "PTV-WEB-INJECT-CALLBACK",
   "place": "URL",
   "payloads": [
     {
@@ -204,7 +205,7 @@ During implementation, separate temporary HTTP targets verified the Java payload
 
 ### Wildcard injection
 
-The `wildcard` definition tests whether wildcard characters change the results of a search. It reuses the `BOOLEAN` response comparison module and reports the vulnerability code `wildcard`.
+The `wildcard` definition tests whether wildcard characters change the results of a search. It reuses the `BOOLEAN` response comparison module and reports the vulnerability code `PTV-WEB-INJECT-WILDCARD`.
 
 ```bash
 ptinjector -u 'https://app.example/search?q=Petr' -P q -ts wildcard -vv
@@ -215,7 +216,7 @@ Replace the example URL and parameter with your search endpoint. The definition 
 ```json
 {
   "description": "Wildcard Injection",
-  "vulnerability": "wildcard",
+  "vuln_code": "PTV-WEB-INJECT-WILDCARD",
   "payloads": [
     {
       "payload": [

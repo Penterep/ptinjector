@@ -1,6 +1,6 @@
 {
     "description": "JSONP Callback",
-    "vulnerability": "callback",
+    "vuln_code": "PTV-WEB-INJECT-CALLBACK",
     "place": "URL",
     "payloads": [
         {

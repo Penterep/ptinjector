@@ -2,6 +2,7 @@ from html.parser import HTMLParser
 import re
 from bs4 import BeautifulSoup
 import requests
+from urllib.parse import unquote
 import json
 
 def get_response_chain(response):
@@ -205,9 +206,25 @@ def highlight_url_payload(request_dump, url_template, payloads, placeholder):
         if span is not None:
             offset = len(parts[0]) + 1
             start, end = span
-            return highlight_spans(
-                request_dump,
-                [(offset + start, offset + end)],
+            start += offset
+            end += offset
+
+            encoded_payload = request_dump[start:end]
+
+            try:
+                displayed_payload = unquote(
+                    encoded_payload, errors="strict"
+                )
+            except UnicodeDecodeError:
+                displayed_payload = encoded_payload
+
+            if not displayed_payload.isprintable():
+                displayed_payload = encoded_payload
+
+            return (
+                request_dump[:start]
+                + f"**{displayed_payload}**"
+                + request_dump[end:]
             )
 
     return request_dump

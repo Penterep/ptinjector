@@ -1,5 +1,6 @@
 {
     "description": "Server Side Includes (shtml)",
+    "vuln_code": "PTV-WEB-INJECT-SSI",
     "payloads": [
         {
             "payload": [

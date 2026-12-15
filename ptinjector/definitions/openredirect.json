@@ -1,6 +1,6 @@
 {
     "description": "Open redirect",
-    "vuln_code": "REDIR",
+    "vuln_code": "PTV-WEB-INJECT-REDIR",
     "redirect": false,
     "payloads": [
         {

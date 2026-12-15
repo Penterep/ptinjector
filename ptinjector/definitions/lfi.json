@@ -1,5 +1,6 @@
 {
     "description": "Local File Inclusion",
+    "vuln_code": "PTV-WEB-INJECT-LFI",
     "payloads": [
             {
             "payload": [

@@ -1,6 +1,6 @@
 {
     "description": "Wildcard Injection",
-    "vulnerability": "wildcard",
+    "vuln_code": "PTV-WEB-INJECT-WILDCARD",
     "payloads": [
         {
             "payload": [

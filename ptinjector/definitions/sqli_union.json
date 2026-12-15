@@ -1,6 +1,6 @@
 {
     "description": "Union-based SQL Injection",
-    "vulnerability": "PTV-WEB-INJECT-SQLU",
+    "vuln_code": "PTV-WEB-INJECT-SQLU",
     "payloads": [
         {
             "payload": [

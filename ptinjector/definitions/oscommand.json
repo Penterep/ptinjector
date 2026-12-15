@@ -1,6 +1,6 @@
 {
     "description": "Remote Code Execution",
-    "vulnerability": "Command injection",
+    "vuln_code": "PTV-WEB-INJECT-OSCOM",
     "payloads": [
     {
         "payload":[

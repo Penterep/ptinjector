@@ -1,6 +1,6 @@
 {
     "description": "Code Injection",
-    "vuln_code": "CI",
+    "vuln_code": "PTV-WEB-INJECT-CODE",
     "payloads": [
             {
             "payload": [
