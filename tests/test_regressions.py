@@ -488,6 +488,67 @@ class RegexVerifierTest(unittest.TestCase):
         self.assertFalse(REGEX.check_if_vulnerable(responses, ["[invalid"], None))
 
 
+class StructuredInjectionDefinitionTest(unittest.TestCase):
+    RANDOM = "12345678"
+
+    def load_definition(self, name):
+        from ptinjector.definitions._loader import DefinitionsLoader
+
+        definition = DefinitionsLoader.read_definition_file(f"{name}.json")
+        for payload_object in definition["payloads"]:
+            payload_object["verify"] = [
+                value.replace("[RANDOM_8]", self.RANDOM)
+                for value in payload_object["verify"]
+            ]
+        return definition
+
+    def assert_detected(self, definition, response_text):
+        baseline = make_response(text="normal response")
+        response = make_response(text=response_text)
+        self.assertTrue(any(
+            REGEX.check_if_vulnerable(
+                [baseline, response], payload["verify"], None
+            )
+            for payload in definition["payloads"]
+        ))
+
+    def assert_not_detected(self, definition, response_text):
+        baseline = make_response(text="normal response")
+        response = make_response(text=response_text)
+        self.assertFalse(any(
+            REGEX.check_if_vulnerable(
+                [baseline, response], payload["verify"], None
+            )
+            for payload in definition["payloads"]
+        ))
+
+    def test_json_definition_covers_string_and_numeric_breakout(self):
+        definition = self.load_definition("json")
+        self.assertEqual(definition["description"], "JSON injection")
+        self.assertTrue(all(item["type"] == "REGEX" for item in definition["payloads"]))
+
+        self.assert_detected(definition, '{"name": "Roman"ptinjector12345678}')
+        self.assert_detected(definition, "{'name': ''ptinjector12345678}")
+        self.assert_detected(definition, '{"id": foo12345678}')
+
+        self.assert_not_detected(definition, '{"name": "Roman"}')
+        self.assert_not_detected(definition, '{"name": "\\\"ptinjector12345678"}')
+        self.assert_not_detected(definition, '{"id": "foo12345678"}')
+
+    def test_xml_definition_requires_injected_tag_inside_element_text(self):
+        definition = self.load_definition("xml")
+        self.assertEqual(definition["description"], "XML injection")
+        self.assertTrue(all(item["type"] == "REGEX" for item in definition["payloads"]))
+
+        self.assert_detected(definition, "<name>Roman<ptinjector12345678>")
+        self.assert_detected(definition, "<name>Roman</ptinjector12345678>")
+        self.assert_detected(
+            definition,
+            "<name>Roman<ptinjector12345678>12345678</ptinjector12345678>",
+        )
+        self.assert_not_detected(definition, "<name>Roman</name>")
+
+
 class HeaderVerifierTest(unittest.TestCase):
 
     def test_run_detects_header_without_control_request(self):
@@ -1014,6 +1075,23 @@ class RequestPreparationTest(unittest.TestCase):
         self.assertEqual(headers["Cookie"], "PHPSESSID=abc;language=en")
         self.assertEqual(headers["User-Agent"], "Custom Agent")
         self.assertEqual(headers["Authorization"], "Bearer abc:def")
+
+    @patch("ptinjector.ptinjector.ptmisclib.load_url_from_web_or_temp")
+    def test_cookie_header_is_sent_raw_without_ptlibs_cookie_parsing(self, load_url):
+        from ptinjector.ptinjector import PtInjector
+
+        load_url.return_value = (SimpleNamespace(url="http://example.test/"), "")
+        injector = object.__new__(PtInjector)
+        injector.proxy = {"http": None, "https": None}
+        injector.timeout = 5
+
+        headers = {"Cookie": "PHPSESSID={{*}}"}
+        injector._send_payload_request(
+            "http://example.test/", "GET", headers, "", redirects=False
+        )
+
+        self.assertEqual(load_url.call_args.kwargs["cookies"], {})
+        self.assertIs(load_url.call_args.kwargs["headers"], headers)
 
     def test_parse_args_resolves_request_file_from_working_directory(self):
         from ptinjector import ptinjector as core

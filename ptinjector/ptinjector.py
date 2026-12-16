@@ -70,6 +70,21 @@ def headers_cookies_prepare(args):
     return headers_dict
 
 
+def cookies_argument_for_headers(headers):
+    """Keep the raw Cookie header out of ptlibs' SimpleCookie parser.
+
+    Request headers can contain an injection marker (or a payload which is
+    intentionally not a valid cookie value). ptlibs converts a Cookie header
+    to a cookie dictionary when ``cookies`` is omitted, which makes header
+    injection fail before the request is sent. Passing an explicit empty
+    cookie mapping tells ptlibs/requests that the raw header is already
+    prepared and must be sent unchanged.
+    """
+    if any(name.casefold() == "cookie" for name in (headers or {})):
+        return {}
+    return None
+
+
 
 
 
@@ -494,6 +509,7 @@ class PtInjector:
                 url,
                 method=method,
                 headers=headers,
+                cookies=cookies_argument_for_headers(headers),
                 data=data,
                 proxies=self.proxy,
                 timeout=self.timeout,
@@ -943,6 +959,7 @@ class PtInjector:
                 url,
                 method=method,
                 headers=headers,
+                cookies=cookies_argument_for_headers(headers),
                 data=data,
                 proxies=self.proxy,
                 timeout=self.timeout,
