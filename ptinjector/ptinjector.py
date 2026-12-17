@@ -446,7 +446,7 @@ class PtInjector:
         return modules
 
 
-    def run_payload_str(self, request_data, payload_str, log_group=None):
+    def run_payload_str(self, request_data, payload_str, log_group=None, timeout=None):
         self.print_message(f"Sending payload: {payload_str}", bullet_type = "ADDITIONS", condition= self.args.verbose and not self.use_json, colortext=True, flush=True, end="\n", indent=8)
         self.payload_log.append(
             {
@@ -455,9 +455,17 @@ class PtInjector:
                 "log_group": log_group,
             }
         )
-        result = self._send_payload(payload_str, request_data)
+        result = self._send_payload(payload_str, request_data, timeout=timeout)
         self.consecutive_request_errors = 0
         return result
+
+
+    def run_payload_str_with_timeout(
+        self, request_data, payload_str, timeout, log_group=None
+    ):
+        return self.run_payload_str(
+            request_data, payload_str, log_group=log_group, timeout=timeout
+        )
 
 
     def build_initial_request(self, args):
@@ -945,7 +953,9 @@ class PtInjector:
 
         return not self.scan_errors
 
-    def _send_payload_request(self, url, method, headers, data, redirects=True):
+    def _send_payload_request(
+        self, url, method, headers, data, redirects=True, timeout=None
+    ):
         received_responses = []
 
         def remember_response(response, *args, **kwargs):
@@ -962,7 +972,7 @@ class PtInjector:
                 cookies=cookies_argument_for_headers(headers),
                 data=data,
                 proxies=self.proxy,
-                timeout=self.timeout,
+                timeout=self.timeout if timeout is None else timeout,
                 redirects=redirects,
                 verify=False,
                 cache=False,
@@ -971,6 +981,36 @@ class PtInjector:
                 hooks={"response": remember_response},
             )
         except requests.exceptions.RequestException as error:
+            if isinstance(error, requests.exceptions.ReadTimeout) and timeout is not None:
+                try:
+                    prepared = getattr(error, "request", None)
+                    if prepared is None:
+                        prepared = requests.Request(
+                            method, url, headers=headers, data=data
+                        ).prepare()
+
+                    request_line = (
+                        f"{prepared.method} {prepared.path_url} HTTP/1.1"
+                    )
+                    request_headers = "\r\n".join(
+                        f"{name}: {value}"
+                        for name, value in prepared.headers.items()
+                    )
+                    body = prepared.body or ""
+                    if isinstance(body, bytes):
+                        body = body.decode("utf-8", errors="surrogateescape")
+                    request_dump = request_line + "\r\n" + request_headers
+                    request_dump += "\r\n\r\n" + body
+                    error.ptinjector_request_dump = {
+                        "request": request_dump,
+                        "response": "",
+                    }
+                except (AttributeError, TypeError, ValueError):
+                    error.ptinjector_request_dump = {
+                        "request": "",
+                        "response": "",
+                    }
+                raise
             if not received_responses:
                 raise
 
@@ -985,7 +1025,9 @@ class PtInjector:
 
             return last_response, ptmisclib.get_response_data_dump(last_response)
 
-    def _send_payload(self, payload: str, rdata=None) -> requests.models.Response:
+    def _send_payload(
+        self, payload: str, rdata=None, timeout=None
+    ) -> requests.models.Response:
         """Send <payload> to <url>"""
         #if self.args.verbose:
         #    ptprinthelper.ptprint(f"Sending payload: {payload}", "", condition=(not self.use_json), end=f"\n", colortext=False, clear_to_eol=True, indent=4)
@@ -1015,7 +1057,8 @@ class PtInjector:
                 + url[URL_PLACEHOLDER_INDEX + len(self.PLACEHOLDER_SYMBOL):]
             )
             return self._send_payload_request(
-                url, http_method, headers, data, redirects=rdata.get("redirect", True)
+                url, http_method, headers, data,
+                redirects=rdata.get("redirect", True), timeout=timeout,
             )
 
         else:
@@ -1033,6 +1076,7 @@ class PtInjector:
             return self._send_payload_request(
                 url, http_method, headers, request_data,
                 redirects=rdata.get("redirect", True),
+                timeout=timeout,
             )
 
         # TODO: Header injection: attack_data = self.payload2dict(self.str2dict(), payload)

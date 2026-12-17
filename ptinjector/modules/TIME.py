@@ -1,12 +1,14 @@
 
 from decimal import Decimal, ROUND_CEILING
 from time import monotonic
-from requests.exceptions import RequestException
+from types import SimpleNamespace
+from requests.exceptions import ReadTimeout, RequestException
 from datetime import timedelta
 
 
 CONTROL_MAX_AGE_SECONDS = 30
 CONTROL_MAX_USES = 10
+
 
 def get_control(request_data, injector, control_id, force=False):
     cached = request_data.get("time_control")
@@ -38,10 +40,61 @@ def get_control(request_data, injector, control_id, force=False):
 
     return response
 
-def send_timing_payload(request_data, injector, payload, log_group=None):
+def send_timing_payload(
+    request_data, injector, payload, baseline_response, delay, log_group=None
+):
     errors_before = len(getattr(injector, "scan_errors", []))
+    required_delay = delay / 2 if delay is not None else None
+    timeout = required_delay
+    configured_timeout = getattr(injector, "timeout", None)
+    threshold_reachable = (
+        timeout is not None
+        and (configured_timeout is None or timeout <= configured_timeout)
+    )
+    request_with_timeout = getattr(
+        injector, "run_payload_str_with_timeout", None
+    )
+
     try:
-        response, dump = injector.run_payload_str(request_data, payload, log_group=log_group)
+        if request_with_timeout is None or not threshold_reachable:
+            response, dump = injector.run_payload_str(
+                request_data, payload, log_group=log_group
+            )
+        else:
+            response, dump = request_with_timeout(
+                request_data,
+                payload,
+                timeout=(configured_timeout, timeout),
+                log_group=log_group,
+            )
+    except ReadTimeout as error:
+        if not threshold_reachable:
+            request_data.pop("time_control", None)
+            raise
+
+        if hasattr(injector, "consecutive_request_errors"):
+            injector.consecutive_request_errors = 0
+
+        # A read timeout at this threshold is the timing signal. The timeout
+        # closes the pending request, so represent the threshold as a response
+        # and let the normal evidence/reporting path process it.
+        response = SimpleNamespace(
+            status_code=baseline_response.status_code,
+            elapsed=timedelta(
+                seconds=response_time(baseline_response) + timeout
+            ),
+            history=[],
+            url=getattr(baseline_response, "url", ""),
+            text="",
+            content=b"",
+            headers={},
+            timing_cutoff=True,
+        )
+        dump = getattr(
+            error,
+            "ptinjector_request_dump",
+            {"request": "", "response": ""},
+        )
     except RequestException:
         request_data.pop("time_control", None)
         raise
@@ -151,7 +204,7 @@ def pair_has_expected_delay(
     )
 
     increase = payload_time - baseline_time
-    required_delay = delay if progressive else delay * 0.8
+    required_delay = delay / 2
 
     return increase >= timedelta(seconds=required_delay)
 
@@ -183,7 +236,12 @@ def run(payload_object, definition_contents, request_data, injector):
                 request_data, injector, f"{control_id}-1"
             )
             response, dump = send_timing_payload(
-                request_data, injector, payload_str, log_group=log_group
+                request_data,
+                injector,
+                payload_str,
+                baseline,
+                threshold,
+                log_group=log_group,
             )
 
             responses = TimingResponses([baseline, response], progressive)
@@ -193,36 +251,14 @@ def run(payload_object, definition_contents, request_data, injector):
                 threshold is not None
                 and len(getattr(injector, "scan_errors", [])) == errors_before
                 and 200 <= response.status_code < 400
-                and (
-                    baseline.status_code != response.status_code
-                    or pair_has_expected_delay(
-                        baseline, response, threshold, progressive=progressive
-                    )
+                and baseline.status_code == response.status_code
+                and pair_has_expected_delay(
+                    baseline, response, threshold, progressive=progressive
                 )
             ):
-                # Screening with a cached control is not evidence.
-                responses = TimingResponses([], progressive)
-                for confirmation in (1, 2):
-                    errors_before = len(getattr(injector, "scan_errors", []))
-                    fresh_baseline = get_control(
-                        request_data, injector,
-                        f"{control_id}-confirm-{confirmation}", force=True,
-                    )
-                    fresh_response, dump = send_timing_payload(
-                        request_data, injector, payload_str, log_group=log_group
-                    )
-                    if len(getattr(injector, "scan_errors", [])) != errors_before:
-                        responses.clear()
-                        break
-
-                    responses.extend([fresh_baseline, fresh_response])
-                    if not pair_has_expected_delay(
-                        fresh_baseline, fresh_response, threshold,
-                        progressive=progressive,
-                    ):
-                        break
-
-                confirmed = check_if_vulnerable(responses, [threshold], injector)
+                confirmed = check_if_vulnerable(
+                    responses, [threshold], injector
+                )
 
             yield [payload_str], responses, dump
 
@@ -232,25 +268,22 @@ def run(payload_object, definition_contents, request_data, injector):
 
 
 def check_if_vulnerable(responses, verification_list, injector):
-    """Return True when both pairs exceed the verification threshold over baseline."""
+    """Return True when the payload exceeds half the configured delay."""
     delay = expected_delay(verification_list)
     if delay is None:
         print(verification_list, "Invalid definition: 'verify' field must contain one positive number.")
         return False
 
-    if len(responses) != 4:
+    if len(responses) != 2:
         return False
 
     progressive = getattr(responses, "progressive", False)
 
-    return all(
-        pair_has_expected_delay(
-            responses[index],
-            responses[index + 1],
-            delay,
-            progressive=progressive,
-        )
-        for index in (0, 2)
+    return pair_has_expected_delay(
+        responses[0],
+        responses[1],
+        delay,
+        progressive=progressive,
     )
 
 
@@ -260,25 +293,25 @@ def find_evidence(responses, verification_list, injector):
         return None
 
     delay = expected_delay(verification_list)
-    progressive = getattr(responses, "progressive", False)
-    required_increase = delay if progressive else delay * 0.8
-    comparison = ">=" if progressive else ">="
+    required_increase = delay / 2
+    comparison = ">="
 
     lines = [
         "Time-based evidence (times include redirects).",
         f"Required increase over control: {comparison} {required_increase:.6f} s.",
     ]
 
-    for pair_number, index in enumerate((0, 2), start=1):
-        control_time = response_time(responses[index])
-        payload_time = response_time(responses[index + 1])
-        increase = payload_time - control_time
+    control_time = response_time(responses[0])
+    payload_time = response_time(responses[1])
+    increase = payload_time - control_time
 
-        lines.append(
-            f"Pair {pair_number}: control={control_time:.6f} s, "
-            f"payload={payload_time:.6f} s, "
-            f"increase=**{increase:.6f} s**."
-        )
+    lines.append(
+        f"Control={control_time:.6f} s, payload={payload_time:.6f} s, "
+        f"increase=**{increase:.6f} s**."
+    )
+
+    if getattr(responses[1], "timing_cutoff", False):
+        lines.append("The request was closed at the timing threshold.")
 
     return {
         "response": responses[-1],
