@@ -9,7 +9,7 @@ import threading
 import builtins
 import time
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
 
@@ -149,7 +149,11 @@ class VulnerableTargetHandler(BaseHTTPRequestHandler):
             self.send_header(header_name, header_value)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except BrokenPipeError:
+            # The time-based scan may close a slow request at its cutoff.
+            pass
 
     @staticmethod
     def boolean_sqli_response(value):
@@ -177,7 +181,7 @@ class VulnerableTargetHandler(BaseHTTPRequestHandler):
 
 class CliIntegrationTest(unittest.TestCase):
     def run_cli(self, path, parameter, test_name, timeout=30, extra_args=None, expected_returncode=0):
-        server = HTTPServer(("127.0.0.1", 0), VulnerableTargetHandler)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), VulnerableTargetHandler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
 
@@ -372,9 +376,15 @@ class CliIntegrationTest(unittest.TestCase):
         output = self.run_cli("/boolean?id=1", "id", "sqli_boolean")
         self.assert_sqli_found(output, "PTV-WEB-INJECT-SQLB")
 
-    def test_cli_confirms_time_sqli_twice(self):
+    def test_cli_closes_time_sqli_request_at_half_delay(self):
+        started = time.monotonic()
         output = self.run_cli("/time?id=1", "id", "sqli_time", timeout=30)
+        elapsed = time.monotonic() - started
+
         self.assert_sqli_found(output, "PTV-WEB-INJECT-SQLT")
+        poc = output["results"]["vulnerabilities"][0]["poc"]
+        self.assertIn("The request was closed at the timing threshold.", poc)
+        self.assertLess(elapsed, 6)
 
     def test_cli_finds_error_based_sqli(self):
         output = self.run_cli("/error-sqli?q=value", "q", "sqli_error")

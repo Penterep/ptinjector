@@ -99,46 +99,45 @@ class TimeVerifierTest(unittest.TestCase):
 
     def test_progressive_delay_threshold_is_inclusive(self):
         for baseline_seconds, response_seconds, expected in (
-            (0.25, 7.249999, False),
-            (0.25, 7.25, True),
-            (0.25, 7.250001, True),
-            (0.2, 7.0, False),
-            (1.000001, 8.000001, True),
+            (0.25, 2.749999, False),
+            (0.25, 2.75, True),
+            (0.25, 2.750001, True),
+            (0.2, 2.699999, False),
+            (1.000001, 3.500001, True),
         ):
             with self.subTest(baseline=baseline_seconds, response=response_seconds):
                 self.assertEqual(
                     TIME.pair_has_expected_delay(
                         make_response(seconds=baseline_seconds),
                         make_response(seconds=response_seconds),
-                        7,
+                        5,
                         progressive=True,
                     ),
                     expected,
                 )
 
-    def test_exact_delay_is_confirmed_and_reported_with_inclusive_threshold(self):
+    def test_half_delay_is_vulnerable_and_reported_with_inclusive_threshold(self):
         injector = RecordingInjector([
-            make_response(seconds=t)
-            for t in (0.25, 7.25, 0.25, 7.25, 0.25, 7.25)
+            make_response(seconds=t) for t in (0.25, 2.75)
         ])
-        with patch.object(TIME, "delay_steps", return_value=[7]):
+        with patch.object(TIME, "delay_steps", return_value=[5]):
             result = next(TIME.run(
-                {"payload": ["sleep(PTINJECTORDELAY)"], "verify": [7]},
+                {"payload": ["sleep(PTINJECTORDELAY)"], "verify": [5]},
                 {}, {}, injector,
             ))
         responses = result[1]
-        self.assertEqual(len(injector.payloads), 6)
-        self.assertTrue(TIME.check_if_vulnerable(responses, [7], injector))
-        evidence = TIME.find_evidence(responses, [7], injector)
-        self.assertIn("Required increase over control: >= 7.000000 s.", evidence["poc"])
+        self.assertEqual(len(injector.payloads), 2)
+        self.assertTrue(TIME.check_if_vulnerable(responses, [5], injector))
+        evidence = TIME.find_evidence(responses, [5], injector)
+        self.assertIn("Required increase over control: >= 2.500000 s.", evidence["poc"])
 
-    def test_nonprogressive_threshold_keeps_existing_tolerance(self):
-        for elapsed, expected in ((5.849999, False), (5.85, True), (5.850001, True)):
+    def test_nonprogressive_threshold_uses_half_the_configured_delay(self):
+        for elapsed, expected in ((2.749999, False), (2.75, True), (2.750001, True)):
             with self.subTest(elapsed=elapsed):
                 self.assertEqual(
                     TIME.pair_has_expected_delay(
                         make_response(seconds=0.25), make_response(seconds=elapsed),
-                        7, progressive=False,
+                        5, progressive=False,
                     ),
                     expected,
                 )
@@ -166,7 +165,7 @@ class TimeVerifierTest(unittest.TestCase):
             make_response(seconds=0.2),
         ])
         results = list(TIME.run(
-            {"payload": ["sleep-a", "sleep-b"], "verify": [7]},
+            {"payload": ["sleep-a", "sleep-b"], "verify": [5]},
             {}, {}, injector,
         ))
         self.assertEqual(injector.payloads, [
@@ -176,62 +175,104 @@ class TimeVerifierTest(unittest.TestCase):
         self.assertEqual(len(results), 2)
         self.assertIs(results[0][1][0], results[1][1][0])
 
-    def test_run_confirms_with_two_fresh_pairs(self):
+    def test_run_stops_after_first_positive_pair(self):
         injector = RecordingInjector([
-            make_response(seconds=t)
-            for t in (0.1, 7.3, 0.2, 7.4, 0.3, 7.5)
+            make_response(seconds=t) for t in (0.1, 2.6)
         ])
         results = list(TIME.run(
-            {"payload": ["sleep-a"], "verify": [7]}, {}, {}, injector,
+            {"payload": ["sleep-a"], "verify": [5]}, {}, {}, injector,
         ))
         self.assertEqual(injector.payloads, [
             f"{injector.RANDOM_STRING}-control-0-1", "sleep-a",
-            f"{injector.RANDOM_STRING}-control-0-confirm-1", "sleep-a",
-            f"{injector.RANDOM_STRING}-control-0-confirm-2", "sleep-a",
         ])
         responses = results[0][1]
-        self.assertEqual(len(responses), 4)
-        self.assertEqual(TIME.response_time(responses[0]), 0.2)
-        self.assertTrue(TIME.check_if_vulnerable(responses, [7], injector))
+        self.assertEqual(len(responses), 2)
+        self.assertEqual(TIME.response_time(responses[0]), 0.1)
+        self.assertTrue(TIME.check_if_vulnerable(responses, [5], injector))
+
+    def test_read_timeout_at_half_delay_is_vulnerable_and_not_a_scan_error(self):
+        from requests.exceptions import ReadTimeout
+
+        class TimeoutInjector(RecordingInjector):
+            timeout = 30
+
+            def __init__(self):
+                super().__init__([make_response(seconds=0.2)])
+                self.scan_errors = []
+                self.consecutive_request_errors = 3
+                self.timeouts = []
+
+            def run_payload_str_with_timeout(
+                self, request_data, payload, timeout, log_group=None
+            ):
+                self.payloads.append(payload)
+                self.timeouts.append(timeout)
+                error = ReadTimeout("read timeout at timing threshold")
+                error.ptinjector_request_dump = {
+                    "request": "GET /?id=sleep(5) HTTP/1.1",
+                    "response": "",
+                }
+                raise error
+
+        injector = TimeoutInjector()
+        with patch.object(TIME, "delay_steps", return_value=[5]):
+            results = list(TIME.run(
+                {"payload": ["sleep(PTINJECTORDELAY)"], "verify": [5]},
+                {}, {}, injector,
+            ))
+
+        self.assertEqual(injector.timeouts, [(30, 2.5)])
+        self.assertEqual(injector.consecutive_request_errors, 0)
+        self.assertEqual(len(injector.scan_errors), 0)
+        self.assertTrue(TIME.check_if_vulnerable(results[0][1], [5], injector))
+        evidence = TIME.find_evidence(results[0][1], [5], injector)
+        self.assertIn("request was closed", evidence["poc"])
+        self.assertEqual(results[0][2]["request"], "GET /?id=sleep(5) HTTP/1.1")
+
+    def test_time_cutoff_respects_a_lower_global_request_timeout(self):
+        injector = RecordingInjector([
+            make_response(seconds=0.1),
+            make_response(seconds=0.2),
+        ])
+        injector.timeout = 1
+        injector.run_payload_str_with_timeout = MagicMock()
+
+        results = list(TIME.run(
+            {"payload": ["sleep-a"], "verify": [5]}, {}, {}, injector,
+        ))
+
+        injector.run_payload_str_with_timeout.assert_not_called()
+        self.assertFalse(TIME.check_if_vulnerable(results[0][1], [5], injector))
 
     def test_progressive_steps_use_one_control(self):
         injector = RecordingInjector([
             make_response(seconds=0.1) for _ in range(7)
         ])
         results = list(TIME.run(
-            {"payload": ["sleep(PTINJECTORDELAY)"], "verify": [7]},
+            {"payload": ["sleep(PTINJECTORDELAY)"], "verify": [5]},
             {}, {}, injector,
         ))
         self.assertEqual(injector.payloads, [
             f"{injector.RANDOM_STRING}-control-0-0-1",
             "sleep(0.0001)", "sleep(0.001)", "sleep(0.01)",
-            "sleep(0.1)", "sleep(1)", "sleep(7.0)",
+            "sleep(0.1)", "sleep(1)", "sleep(5.0)",
         ])
         self.assertTrue(all(
-            not TIME.check_if_vulnerable(responses, [7], injector)
+            not TIME.check_if_vulnerable(responses, [5], injector)
             for _, responses, _ in results
         ))
 
-    def test_run_rejects_server_slowdown_and_spikes(self):
-        for times in (
-            (0.1, 8, 8, 8),
-            (0.1, 8, 0.1, 0.2),
-            (0.1, 8, 0.1, 8, 0.1, 0.2),
-        ):
-            with self.subTest(times=times):
-                injector = RecordingInjector([
-                    make_response(seconds=t) for t in times
-                ])
-                results = list(TIME.run(
-                    {"payload": ["sleep-a"], "verify": [7]}, {}, {}, injector,
-                ))
-                self.assertEqual(len(injector.payloads), len(times))
-                self.assertFalse(
-                    TIME.check_if_vulnerable(results[0][1], [7], injector)
-                )
-                self.assertIsNone(
-                    TIME.find_evidence(results[0][1], [7], injector)
-                )
+    def test_run_rejects_a_response_below_half_delay(self):
+        injector = RecordingInjector([
+            make_response(seconds=0.1), make_response(seconds=2.59)
+        ])
+        results = list(TIME.run(
+            {"payload": ["sleep-a"], "verify": [5]}, {}, {}, injector,
+        ))
+
+        self.assertEqual(len(injector.payloads), 2)
+        self.assertFalse(TIME.check_if_vulnerable(results[0][1], [5], injector))
+        self.assertIsNone(TIME.find_evidence(results[0][1], [5], injector))
 
     def test_run_refreshes_control_after_use_limit(self):
         count = TIME.CONTROL_MAX_USES + 1
@@ -240,7 +281,7 @@ class TimeVerifierTest(unittest.TestCase):
         ])
         with patch.object(TIME, "monotonic", return_value=0):
             results = list(TIME.run(
-                {"payload": ["sleep-a"] * count, "verify": [7]},
+                {"payload": ["sleep-a"] * count, "verify": [5]},
                 {}, {}, injector,
             ))
         self.assertEqual(len(injector.payloads), count + 2)
@@ -248,53 +289,30 @@ class TimeVerifierTest(unittest.TestCase):
         self.assertIsNot(results[0][1][0], results[-1][1][0])
 
 
-    def test_repeated_expected_delay_is_vulnerable(self):
-        responses = [
-            make_response(seconds=3.0),
-            make_response(seconds=10.2),
-            make_response(seconds=4.0),
-            make_response(seconds=11.3),
-        ]
-        self.assertTrue(TIME.check_if_vulnerable(responses, [7], None))
+    def test_half_delay_is_vulnerable(self):
+        responses = [make_response(seconds=3.0), make_response(seconds=5.5)]
+        self.assertTrue(TIME.check_if_vulnerable(responses, [5], None))
 
     def test_slow_baseline_does_not_cause_false_positive(self):
-        responses = [
-            make_response(seconds=5.0),
-            make_response(seconds=7.1),
-            make_response(seconds=4.0),
-            make_response(seconds=11.3),
-        ]
-        self.assertFalse(TIME.check_if_vulnerable(responses, [7], None))
-
-    def test_one_off_latency_spike_is_rejected(self):
-        responses = [
-            make_response(seconds=0.1),
-            make_response(seconds=8.0),
-            make_response(seconds=0.1),
-            make_response(seconds=0.2),
-        ]
-        self.assertFalse(TIME.check_if_vulnerable(responses, [7], None))
+        responses = [make_response(seconds=5.0), make_response(seconds=7.49)]
+        self.assertFalse(TIME.check_if_vulnerable(responses, [5], None))
 
     def test_changed_status_code_is_rejected(self):
         responses = [
             make_response(seconds=0.1),
-            make_response(seconds=8.0, status_code=500),
-            make_response(seconds=0.1),
-            make_response(seconds=8.0, status_code=500),
+            make_response(seconds=2.6, status_code=500),
         ]
-        self.assertFalse(TIME.check_if_vulnerable(responses, [7], None))
+        self.assertFalse(TIME.check_if_vulnerable(responses, [5], None))
 
-    def test_repeated_slow_server_errors_are_rejected(self):
+    def test_server_error_responses_are_rejected(self):
         responses = [
             make_response(seconds=0.1, status_code=500),
-            make_response(seconds=8.0, status_code=500),
-            make_response(seconds=0.1, status_code=500),
-            make_response(seconds=8.0, status_code=500),
+            make_response(seconds=2.6, status_code=500),
         ]
-        self.assertFalse(TIME.check_if_vulnerable(responses, [7], None))
+        self.assertFalse(TIME.check_if_vulnerable(responses, [5], None))
 
     def test_invalid_verification_value_is_rejected(self):
-        responses = [make_response(seconds=0.1) for _ in range(4)]
+        responses = [make_response(seconds=0.1) for _ in range(2)]
         with redirect_stdout(io.StringIO()):
             self.assertFalse(TIME.check_if_vulnerable(responses, [0], None))
             self.assertFalse(TIME.check_if_vulnerable(responses, ["invalid"], None))
@@ -486,6 +504,67 @@ class RegexVerifierTest(unittest.TestCase):
     def test_invalid_pattern_is_rejected(self):
         responses = [make_response(text="normal"), make_response(text="anything")]
         self.assertFalse(REGEX.check_if_vulnerable(responses, ["[invalid"], None))
+
+
+class StructuredInjectionDefinitionTest(unittest.TestCase):
+    RANDOM = "12345678"
+
+    def load_definition(self, name):
+        from ptinjector.definitions._loader import DefinitionsLoader
+
+        definition = DefinitionsLoader.read_definition_file(f"{name}.json")
+        for payload_object in definition["payloads"]:
+            payload_object["verify"] = [
+                value.replace("[RANDOM_8]", self.RANDOM)
+                for value in payload_object["verify"]
+            ]
+        return definition
+
+    def assert_detected(self, definition, response_text):
+        baseline = make_response(text="normal response")
+        response = make_response(text=response_text)
+        self.assertTrue(any(
+            REGEX.check_if_vulnerable(
+                [baseline, response], payload["verify"], None
+            )
+            for payload in definition["payloads"]
+        ))
+
+    def assert_not_detected(self, definition, response_text):
+        baseline = make_response(text="normal response")
+        response = make_response(text=response_text)
+        self.assertFalse(any(
+            REGEX.check_if_vulnerable(
+                [baseline, response], payload["verify"], None
+            )
+            for payload in definition["payloads"]
+        ))
+
+    def test_json_definition_covers_string_and_numeric_breakout(self):
+        definition = self.load_definition("json")
+        self.assertEqual(definition["description"], "JSON injection")
+        self.assertTrue(all(item["type"] == "REGEX" for item in definition["payloads"]))
+
+        self.assert_detected(definition, '{"name": "Roman"ptinjector12345678}')
+        self.assert_detected(definition, "{'name': ''ptinjector12345678}")
+        self.assert_detected(definition, '{"id": foo12345678}')
+
+        self.assert_not_detected(definition, '{"name": "Roman"}')
+        self.assert_not_detected(definition, '{"name": "\\\"ptinjector12345678"}')
+        self.assert_not_detected(definition, '{"id": "foo12345678"}')
+
+    def test_xml_definition_requires_injected_tag_inside_element_text(self):
+        definition = self.load_definition("xml")
+        self.assertEqual(definition["description"], "XML injection")
+        self.assertTrue(all(item["type"] == "REGEX" for item in definition["payloads"]))
+
+        self.assert_detected(definition, "<name>Roman<ptinjector12345678>")
+        self.assert_detected(definition, "<name>Roman</ptinjector12345678>")
+        self.assert_detected(
+            definition,
+            "<name>Roman<ptinjector12345678>12345678</ptinjector12345678>",
+        )
+        self.assert_not_detected(definition, "<name>Roman</name>")
 
 
 class HeaderVerifierTest(unittest.TestCase):
@@ -1015,6 +1094,23 @@ class RequestPreparationTest(unittest.TestCase):
         self.assertEqual(headers["User-Agent"], "Custom Agent")
         self.assertEqual(headers["Authorization"], "Bearer abc:def")
 
+    @patch("ptinjector.ptinjector.ptmisclib.load_url_from_web_or_temp")
+    def test_cookie_header_is_sent_raw_without_ptlibs_cookie_parsing(self, load_url):
+        from ptinjector.ptinjector import PtInjector
+
+        load_url.return_value = (SimpleNamespace(url="http://example.test/"), "")
+        injector = object.__new__(PtInjector)
+        injector.proxy = {"http": None, "https": None}
+        injector.timeout = 5
+
+        headers = {"Cookie": "PHPSESSID={{*}}"}
+        injector._send_payload_request(
+            "http://example.test/", "GET", headers, "", redirects=False
+        )
+
+        self.assertEqual(load_url.call_args.kwargs["cookies"], {})
+        self.assertIs(load_url.call_args.kwargs["headers"], headers)
+
     def test_parse_args_resolves_request_file_from_working_directory(self):
         from ptinjector import ptinjector as core
 
@@ -1185,16 +1281,19 @@ class PayloadGeneratorTest(unittest.TestCase):
 
         path = Path(__file__).parents[1] / "ptinjector/definitions/sqli_time.json"
         definition = json.loads(path.read_text())
+        self.assertTrue(all(
+            item["verify"] == [5] for item in definition["payloads"]
+        ))
         mysql = next(
             item for item in definition["payloads"]
             if "mysql" in item.get("technologies", [])
         )
         payloads = [
-            TIME.render_payload(unquote(payload), 7.0)
+            TIME.render_payload(unquote(payload), 5.0)
             for item in payloadgenerator.prepare_templates([mysql])
             for payload in item["payload"]
         ]
-        self.assertIn("' and sleep(7.0)='#", payloads)
+        self.assertIn("' and sleep(5.0)='#", payloads)
         self.assertFalse(any(
             re.search(r"(?:and|or)sleep\(", payload, re.IGNORECASE)
             for payload in payloads

