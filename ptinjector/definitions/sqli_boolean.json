@@ -1,6 +1,7 @@
 {
     "description": "Boolean-based SQL Injection",
     "vuln_code": "PTV-WEB-INJECT-SQLB",
+    "redirect": false,
     "payloads":
     [{
         "payload":

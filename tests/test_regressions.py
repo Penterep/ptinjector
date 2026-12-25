@@ -7,7 +7,7 @@ import unittest
 from contextlib import redirect_stdout
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
-
+from ptinjector.response_utils import make_evidence_response
 from ptinjector import payloadgenerator
 from ptinjector.modules import BOOLEAN, HEADER, HOST_HEADER, HTML_ATTR, HTML_TAG, REDIRECT, REGEX, REQUEST, TIME
 from ptlibs import ptprinthelper
@@ -141,6 +141,23 @@ class TimeVerifierTest(unittest.TestCase):
                     ),
                     expected,
                 )
+
+    def test_evidence_response_trims_whitespace_around_payload_line(self):
+        response_dump = (
+            "HTTP/1.1 200 OK\r\n"
+            "Content-Type: text/html\r\n\r\n"
+        )
+        text = "   <h1>nadpis PAYLOAD</h1>   \n"
+        start = text.index("PAYLOAD")
+
+        result = make_evidence_response(
+            response_dump,
+            text,
+            [(start, start + len("PAYLOAD"))],
+        )
+
+        body = result.split("\r\n\r\n", 1)[1]
+        self.assertEqual(body, "<h1>nadpis **PAYLOAD**</h1>")
 
     def test_delay_in_redirect_response_is_detected(self):
         baseline = make_response(seconds=0.1)
