@@ -446,25 +446,37 @@ class PtInjector:
         return modules
 
 
-    def run_payload_str(self, request_data, payload_str, log_group=None, timeout=None):
-        self.print_message(f"Sending payload: {payload_str}", bullet_type = "ADDITIONS", condition= self.args.verbose and not self.use_json, colortext=True, flush=True, end="\n", indent=8)
-        self.payload_log.append(
-            {
-                "payload": payload_str,
-                "successful": False,
-                "log_group": log_group,
-            }
-        )
+    def run_payload_str(
+        self,
+        request_data,
+        payload_str,
+        log_group=None,
+        timeout=None,
+        log_payload=True,
+    ):
+        if log_payload:
+            self.print_message(f"Sending payload: {payload_str}", bullet_type = "ADDITIONS", condition= self.args.verbose and not self.use_json, colortext=True, flush=True, end="\n", indent=8)
+            self.payload_log.append(
+                {
+                    "payload": payload_str,
+                    "successful": False,
+                    "log_group": log_group,
+                }
+            )
         result = self._send_payload(payload_str, request_data, timeout=timeout)
         self.consecutive_request_errors = 0
         return result
 
 
     def run_payload_str_with_timeout(
-        self, request_data, payload_str, timeout, log_group=None
+        self, request_data, payload_str, timeout, log_group=None, log_payload=True
     ):
         return self.run_payload_str(
-            request_data, payload_str, log_group=log_group, timeout=timeout
+            request_data,
+            payload_str,
+            log_group=log_group,
+            timeout=timeout,
+            log_payload=log_payload,
         )
 
 

@@ -16,7 +16,7 @@ from urllib.request import urlopen
 
 class VulnerableTargetHandler(BaseHTTPRequestHandler):
     request_paths = []
-    VulnerableTargetHandler.request_log = []
+    request_log = []
 
     def do_POST(self):
 
@@ -423,7 +423,7 @@ class CliIntegrationTest(unittest.TestCase):
 
     def test_cli_does_not_follow_boolean_redirects_from_request_file(self):
         VulnerableTargetHandler.request_paths = []
-        request_log=[]
+        VulnerableTargetHandler.request_log = []
         server = ThreadingHTTPServer(("127.0.0.1", 0), VulnerableTargetHandler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -472,6 +472,7 @@ class CliIntegrationTest(unittest.TestCase):
     def test_cli_finds_boolean_sqli_against_sqlite_target(self):
         output = self.run_cli("/boolean?id=1", "id", "sqli_boolean")
         self.assert_sqli_found(output, "PTV-WEB-INJECT-SQLB")
+        self.assertNotIn("ptinjector_invalid_", output["results"]["log"])
 
     def test_cli_closes_time_sqli_request_at_half_delay(self):
         started = time.monotonic()
@@ -479,6 +480,7 @@ class CliIntegrationTest(unittest.TestCase):
         elapsed = time.monotonic() - started
 
         self.assert_sqli_found(output, "PTV-WEB-INJECT-SQLT")
+        self.assertNotIn("-control-", output["results"]["log"])
         poc = output["results"]["vulnerabilities"][0]["poc"]
         self.assertIn("The request was closed at the timing threshold.", poc)
         self.assertLess(elapsed, 6)

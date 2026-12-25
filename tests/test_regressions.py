@@ -1,5 +1,6 @@
 import datetime
 import io
+import json
 import os
 import sys
 import tempfile
@@ -30,11 +31,65 @@ class RecordingInjector:
         self.responses = iter(responses)
         self.payloads = []
 
-    def run_payload_str(self, request_data, payload, log_group=None):
+    def run_payload_str(
+        self, request_data, payload, log_group=None, log_payload=True
+    ):
         self.payloads.append(payload)
         return next(self.responses), {"request": payload, "response": ""}
 
-   
+
+
+class BooleanDefinitionTest(unittest.TestCase):
+    def test_boolean_payload_pairs_cover_requested_comment_variants(self):
+        definition_path = os.path.join(
+            os.path.dirname(__file__),
+            "..",
+            "ptinjector",
+            "definitions",
+            "sqli_boolean.json",
+        )
+        with open(definition_path, encoding="utf-8") as definition_file:
+            definition = json.load(definition_file)
+
+        pairs = [
+            tuple(pair)
+            for payload_object in definition["payloads"]
+            for pair in payload_object["payload"]
+        ]
+        pair_set = set(pairs)
+
+        self.assertEqual(len(pairs), len(pair_set))
+        self.assertIn(
+            ('[VALUE]" and "a"="a', '[VALUE]" and "a"="b'),
+            pair_set,
+        )
+        self.assertIn(("or 1=1", "or 1=0"), pair_set)
+        self.assertIn(("' or 'a'='a", "' or 'a'='b"), pair_set)
+
+        families = (
+            ("and 1=1", "and 1=0"),
+            ("or 1=1", "or 1=0"),
+            ("' or 'a'='a'", "' or 'a'='b'"),
+            ("' and 'a'='a'", "' and 'a'='b'"),
+            ('" or "a"="a"', '" or "a"="b"'),
+            ('" and "a"="a"', '" and "a"="b"'),
+        )
+        for first, second in families:
+            for marker in ("-- ", "#", "/*"):
+                for closing_parentheses in ("", ")", "))"):
+                    with self.subTest(
+                        first=first,
+                        marker=marker,
+                        closing_parentheses=closing_parentheses,
+                    ):
+                        self.assertIn(
+                            (
+                                first + closing_parentheses + marker,
+                                second + closing_parentheses + marker,
+                            ),
+                            pair_set,
+                        )
+
 
 class TimeVerifierTest(unittest.TestCase):
 
@@ -220,7 +275,12 @@ class TimeVerifierTest(unittest.TestCase):
                 self.timeouts = []
 
             def run_payload_str_with_timeout(
-                self, request_data, payload, timeout, log_group=None
+                self,
+                request_data,
+                payload,
+                timeout,
+                log_group=None,
+                log_payload=True,
             ):
                 self.payloads.append(payload)
                 self.timeouts.append(timeout)
