@@ -15,9 +15,23 @@ from urllib.request import urlopen
 
 
 class VulnerableTargetHandler(BaseHTTPRequestHandler):
+    request_paths = []
+    request_log = []
+
     def do_POST(self):
+
         content_length = int(self.headers.get("Content-Length", "0"))
         request_data = self.rfile.read(content_length).decode()
+
+        self.__class__.request_log.append(("POST", self.path))
+
+        if urlsplit(self.path).path == "/post-redirect":
+            self.send_response(302)
+            self.send_header("Location", "/redirect-target")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+
         value = parse_qs(request_data).get("q", [""])[0]
         expected_context = (
             self.headers.get("Cookie") == "session=integration"
@@ -57,6 +71,8 @@ class VulnerableTargetHandler(BaseHTTPRequestHandler):
 
 
     def do_GET(self):
+        self.__class__.request_log.append(("GET", self.path))
+        self.__class__.request_paths.append(self.path)
         parsed_url = urlsplit(self.path)
         parameters = parse_qs(parsed_url.query)
         response_status = 200
@@ -101,6 +117,13 @@ class VulnerableTargetHandler(BaseHTTPRequestHandler):
             if value.startswith(("http://", "https://", "//")):
                 response_status = 302
                 response_headers["Location"] = value
+        elif parsed_url.path == "/redir.php":
+            value = parameters.get("url", [""])[0]
+            body = "redirect"
+            response_status = 302
+            response_headers["Location"] = f"/redirect-target/{value}"
+        elif parsed_url.path.startswith("/redirect-target/"):
+            body = f"<html><body>{parsed_url.path}</body></html>"
         elif parsed_url.path == "/crlf":
             value = parameters.get("q", [""])[0]
             body = "header response"
@@ -180,6 +203,32 @@ class VulnerableTargetHandler(BaseHTTPRequestHandler):
 
 
 class CliIntegrationTest(unittest.TestCase):
+
+    def test_cli_does_not_follow_boolean_redirect_after_post(self):
+        VulnerableTargetHandler.request_log = []
+
+        output = self.run_cli(
+            "/post-redirect",
+            "q",
+            "sqli_boolean",
+            extra_args=[
+                "--data",
+                "q=value",
+                "--keep-testing",
+            ],
+        )
+
+        self.assertEqual(output["results"]["vulnerabilities"], [])
+        self.assertTrue(VulnerableTargetHandler.request_log)
+        self.assertTrue(
+            all(
+                method == "POST"
+                and urlsplit(path).path == "/post-redirect"
+                for method, path in VulnerableTargetHandler.request_log
+            ),
+            VulnerableTargetHandler.request_log,
+        )
+
     def run_cli(self, path, parameter, test_name, timeout=30, extra_args=None, expected_returncode=0):
         server = ThreadingHTTPServer(("127.0.0.1", 0), VulnerableTargetHandler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -372,9 +421,58 @@ class CliIntegrationTest(unittest.TestCase):
             "PTV-WEB-INJECT-XSSREFL",
         )
 
+    def test_cli_does_not_follow_boolean_redirects_from_request_file(self):
+        VulnerableTargetHandler.request_paths = []
+        VulnerableTargetHandler.request_log = []
+        server = ThreadingHTTPServer(("127.0.0.1", 0), VulnerableTargetHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                request_path = f"{directory}/request.txt"
+                with open(request_path, "w") as request_file:
+                    request_file.write(
+                        "GET /redir.php?url={{*}} HTTP/1.1\n"
+                        f"Host: 127.0.0.1:{server.server_port}\n\n"
+                    )
+
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-m",
+                        "ptinjector.ptinjector",
+                        "--request-file",
+                        request_path,
+                        "--tests",
+                        "sqli_boolean",
+                        "--keep-testing",
+                        "--json",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+        finally:
+            server.shutdown()
+            thread.join(timeout=5)
+            server.server_close()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = json.loads(result.stdout)
+        self.assertEqual(output["status"], "finished")
+        self.assertEqual(output["results"]["vulnerabilities"], [])
+        self.assertTrue(VulnerableTargetHandler.request_paths)
+        self.assertTrue(all(
+            path.startswith("/redir.php?url=")
+            for path in VulnerableTargetHandler.request_paths
+        ), VulnerableTargetHandler.request_paths)
+
     def test_cli_finds_boolean_sqli_against_sqlite_target(self):
         output = self.run_cli("/boolean?id=1", "id", "sqli_boolean")
         self.assert_sqli_found(output, "PTV-WEB-INJECT-SQLB")
+        self.assertNotIn("ptinjector_invalid_", output["results"]["log"])
 
     def test_cli_closes_time_sqli_request_at_half_delay(self):
         started = time.monotonic()
@@ -382,6 +480,7 @@ class CliIntegrationTest(unittest.TestCase):
         elapsed = time.monotonic() - started
 
         self.assert_sqli_found(output, "PTV-WEB-INJECT-SQLT")
+        self.assertNotIn("-control-", output["results"]["log"])
         poc = output["results"]["vulnerabilities"][0]["poc"]
         self.assertIn("The request was closed at the timing threshold.", poc)
         self.assertLess(elapsed, 6)

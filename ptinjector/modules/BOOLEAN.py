@@ -196,8 +196,12 @@ def get_baseline(request_data, injector):
     errors_before = len(injector.scan_errors)
     invalid_value = f"ptinjector_invalid_{injector.RANDOM_STRING}"
 
-    invalid_first, _ = injector.run_payload_str(request_data, invalid_value)
-    invalid_second, _ = injector.run_payload_str(request_data, invalid_value)
+    invalid_first, _ = injector.run_payload_str(
+        request_data, invalid_value, log_payload=False
+    )
+    invalid_second, _ = injector.run_payload_str(
+        request_data, invalid_value, log_payload=False
+    )
     valid_first = injector.send_original_request(request_data)
     valid_second = injector.send_original_request(request_data)
 

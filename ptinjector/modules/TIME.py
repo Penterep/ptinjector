@@ -26,7 +26,9 @@ def get_control(request_data, injector, control_id, force=False):
     errors_before = len(getattr(injector, "scan_errors", []))
     measured_at = monotonic()
 
-    response, _ = injector.run_payload_str(request_data, control_id)
+    response, _ = injector.run_payload_str(
+        request_data, control_id, log_payload=False
+    )
 
     if (
         200 <= response.status_code < 400

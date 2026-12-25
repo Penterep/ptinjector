@@ -40,20 +40,23 @@ def make_evidence_response(response_dump, text, spans, header_names=()):
 
     headers = highlight_spans(headers, header_spans)
     regions = []
-
     for start, end in sorted(spans):
         line_start = text.rfind("\n", 0, start) + 1
         line_end = text.find("\n", end)
         if line_end == -1:
             line_end = len(text)
 
-        if regions and line_start <= regions[-1][1]:
+        line = text[line_start:line_end]
+        trimmed_start = line_start + len(line) - len(line.lstrip())
+        trimmed_end = line_start + len(line.rstrip())
+
+        if regions and trimmed_start <= regions[-1][1]:
             regions[-1] = (
                 regions[-1][0],
-                max(regions[-1][1], line_end),
+                max(regions[-1][1], trimmed_end),
             )
         else:
-            regions.append((line_start, line_end))
+            regions.append((trimmed_start, trimmed_end))
 
     snippets = []
     for start, end in regions:
